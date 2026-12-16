@@ -638,7 +638,7 @@ class TestCrossPlatformParity(unittest.TestCase):
             with patch.object(sys, "platform", "win32"), patch.dict(os.environ, {"APPDATA": r"C:\Users\Test\AppData\Roaming"}):
                 self.assertTrue(resolve_data_dir(td).endswith("WorkspaceManagerPro"))
             with patch.object(sys, "platform", "linux"), patch.dict(os.environ, {"XDG_DATA_HOME": "/tmp/xdg_data"}):
-                self.assertEqual(resolve_data_dir(td), "/tmp/xdg_data/WorkspaceManagerPro")
+                self.assertEqual(resolve_data_dir(td), os.path.join("/tmp/xdg_data", "WorkspaceManagerPro"))
 
 
 class TestAdditionalFlows(unittest.TestCase):
