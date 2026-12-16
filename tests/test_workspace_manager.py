@@ -766,8 +766,10 @@ class TestAdditionalFlows(unittest.TestCase):
             win = WorkspaceManagerWindow(td)
             win.repo.save_file_list(win.repo.ws_path("WS_Repair"), [missing_deep])
             win.refresh_workspace_list()
-            win.current_ws_name = "WS_Repair"
-            win.on_ws_selected()
+            for i in range(win.ws_list.count()):
+                if win.ws_list.item(i).data(Qt.UserRole) == "WS_Repair":
+                    win.ws_list.setCurrentRow(i)
+                    break
 
             with patch("main.QFileDialog.getOpenFileName", return_value=(real_doc, "")) as mock_dlg, \
                  patch("main.pb.open_file") as mock_open:

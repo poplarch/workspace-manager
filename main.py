@@ -47,7 +47,7 @@ from PyQt5.QtWidgets import (
     QStyleOptionButton,
 )
 
-from core import WorkspaceRepo, FileEntry, APP_VERSION, CHANGELOG_ENTRIES, resolve_effective_theme
+from core import WorkspaceRepo, FileEntry, APP_VERSION, CHANGELOG_ENTRIES, resolve_effective_theme, _win_fs_path
 from styles import build_stylesheet, get_theme_tokens
 from hotkey_manager import GlobalHotkeyManager, check_hotkey_conflict
 from icons import make_icon
@@ -1153,12 +1153,7 @@ class WorkspaceManagerWindow(QMainWindow):
 
     def _seed_demo_if_empty(self):
         if not self.repo.list_workspaces():
-            sample = []
-            ahk_ref = os.path.expanduser("~/Downloads/workspace_manager.ahk")
-            if os.path.exists(ahk_ref):
-                sample.append(ahk_ref)
-            sample.append(os.path.join(self.repo.base_dir, "main.py"))
-            self.repo.save_file_list(self.repo.ws_path("示例工作区"), sample)
+            self.repo.save_file_list(self.repo.ws_path("示例工作区"), [])
 
     def _init_ui(self):
         root = QWidget()
@@ -2431,7 +2426,7 @@ class WorkspaceManagerWindow(QMainWindow):
         valid_queue: List[str] = []
         missing: List[str] = []
         for p in paths:
-            if os.path.exists(p):
+            if os.path.exists(_win_fs_path(p)):
                 valid_queue.append(p)
             else:
                 missing.append(p)
@@ -2442,40 +2437,10 @@ class WorkspaceManagerWindow(QMainWindow):
                 f"发现 {len(missing)} 个文件不存在（可能被移动或重命名）。\n是否进行智能重定位修复？"
             )
             if ans == QMessageBox.Yes:
-                dir_map: Dict[str, str] = {}
-                changed = False
-                all_paths = [f.path for f in self.current_ws_files]
-
+                repaired = self._repair_missing_paths(missing)
                 for old_p in missing:
-                    old_dir = os.path.dirname(old_p)
-                    fname = os.path.basename(old_p)
-                    new_p = ""
-
-                    if old_dir in dir_map:
-                        candidate = os.path.join(dir_map[old_dir], fname)
-                        if os.path.exists(candidate):
-                            new_p = candidate
-
-                    if not new_p:
-                        start_dir = old_dir if os.path.isdir(old_dir) else os.path.expanduser("~")
-                        chosen, _ = QFileDialog.getOpenFileName(
-                            self, f"正在修复 [{fname}] - 请选择新位置", start_dir
-                        )
-                        if chosen:
-                            new_p = chosen
-                            new_dir = os.path.dirname(chosen)
-                            if new_dir != old_dir:
-                                dir_map[old_dir] = new_dir
-
-                    if new_p:
-                        valid_queue.append(new_p)
-                        all_paths = [new_p if x == old_p else x for x in all_paths]
-                        changed = True
-
-                if changed and self.current_ws_name:
-                    self.current_ws_files = [FileEntry.from_path(p) for p in all_paths]
-                    self._refresh_ws_view()
-                    self.save_current_ws()
+                    if old_p in repaired:
+                        valid_queue.append(repaired[old_p])
 
         opened = 0
         failed: List[str] = []
@@ -2681,6 +2646,56 @@ class WorkspaceManagerWindow(QMainWindow):
             QApplication.clipboard().setMimeData(mime)
             self.statusBar().showMessage(f"已复制 {len(paths)} 个文件对象到剪贴板")
 
+    @staticmethod
+    def _resolve_existing_start_dir(path: str) -> str:
+        """Start at the missing file's directory, walking up parent directories until an existing folder is found."""
+        cur = os.path.dirname(path) if path else ""
+        while cur:
+            if os.path.isdir(_win_fs_path(cur)):
+                return cur
+            parent = os.path.dirname(cur)
+            if not parent or parent == cur:
+                break
+            cur = parent
+        return os.path.expanduser("~")
+
+    def _repair_missing_paths(self, missing: List[str]) -> Dict[str, str]:
+        """Relocate missing workspace entries without opening them, returning {old_path: new_path}."""
+        dir_map: Dict[str, str] = {}
+        repaired: Dict[str, str] = {}
+        all_paths = [f.path for f in self.current_ws_files]
+
+        for old_p in missing:
+            old_dir = os.path.dirname(old_p)
+            fname = os.path.basename(old_p)
+            new_p = ""
+
+            if old_dir in dir_map:
+                candidate = os.path.join(dir_map[old_dir], fname)
+                if os.path.exists(_win_fs_path(candidate)):
+                    new_p = candidate
+
+            if not new_p:
+                start_dir = self._resolve_existing_start_dir(old_p)
+                chosen, _ = QFileDialog.getOpenFileName(
+                    self, f"正在修复 [{fname}] - 请选择新位置", start_dir
+                )
+                if chosen:
+                    new_p = chosen
+                    new_dir = os.path.dirname(chosen)
+                    if new_dir != old_dir:
+                        dir_map[old_dir] = new_dir
+
+            if new_p:
+                repaired[old_p] = new_p
+                all_paths = [new_p if x == old_p else x for x in all_paths]
+
+        if repaired and self.current_ws_name:
+            self.current_ws_files = [FileEntry.from_path(p) for p in all_paths]
+            self._refresh_ws_view()
+            self.save_current_ws()
+        return repaired
+
     def handle_missing_badge_click(self):
         missing = [f.path for f in self.current_ws_files if not f.exists]
         if not missing:
@@ -2694,7 +2709,11 @@ class WorkspaceManagerWindow(QMainWindow):
         box.exec_()
         clicked = box.clickedButton()
         if clicked == btn_repair:
-            self._batch_open_with_smart_repair(missing)
+            repaired = self._repair_missing_paths(missing)
+            if repaired:
+                self.statusBar().showMessage(f"已补全修复 {len(repaired)} 个缺失文件路径（未自动打开）")
+            else:
+                self.statusBar().showMessage("未修改缺失文件记录")
         elif clicked == btn_clean:
             self.current_ws_files = [f for f in self.current_ws_files if f.exists]
             self._refresh_ws_view()
