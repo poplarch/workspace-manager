@@ -448,22 +448,19 @@ def show_help_dialog(parent: QWidget, repo: WorkspaceRepo, theme_name: str = "li
     hk = str(repo.config.get("globalHotkey", default_global_hotkey()))
     reveal_desc = pb.get_reveal_action_label()
     if pb.is_macos():
-        hist_source = "自动通过系统 Spotlight 扫描近期文档（过滤构建目录），支持全拼、首字母及空格多词过滤。"
+        hist_short = "自动扫描 Spotlight 近期文档"
         add_key = f("Ctrl+O")
-        tray_desc = "隐藏到菜单栏托盘"
-        hk_note = f"全局唤醒（当前：<b>{hk}</b>）：使用系统原生热键接口，无需额外辅助功能权限即可后台唤醒。"
+        tray_desc = "隐藏到菜单栏"
         tab_key = f"{f('Ctrl+1')} / {f('Ctrl+2')}"
     elif pb.is_windows():
-        hist_source = "自动读取 WPS 注册表及系统近期文档，支持全拼、首字母及空格多词过滤。"
+        hist_short = "自动读取 WPS 与系统近期文档"
         add_key = f"{f('Ctrl+O')} / Insert"
         tray_desc = "隐藏到系统托盘"
-        hk_note = f"全局唤醒（当前：<b>{hk}</b>）：支持直接按压录入并自动探测系统占用冲突。"
         tab_key = f"{f('Ctrl+Tab')} / {f('Ctrl+1')} / {f('Ctrl+2')}"
     else:
-        hist_source = "自动解析 WPS Office.conf 与系统 recently-used.xbel，支持全拼、首字母及空格多词过滤。"
+        hist_short = "自动解析 WPS 与系统近期文档"
         add_key = f"{f('Ctrl+O')} / Insert"
         tray_desc = "隐藏到系统托盘"
-        hk_note = f"全局唤醒（当前：<b>{hk}</b>）：X11 可直接生效；Wayland 环境可将系统快捷键绑定到 --toggle。"
         tab_key = f"{f('Ctrl+Tab')} / {f('Ctrl+1')} / {f('Ctrl+2')}"
 
     def row(key_str: str, desc: str) -> str:
@@ -481,13 +478,12 @@ def show_help_dialog(parent: QWidget, repo: WorkspaceRepo, theme_name: str = "li
     html = f"""
     <div style='font-size:13.5px; line-height:1.55; color:{t['text']};'>
       <h3 style='margin:0 0 8px 0; color:{t['text_strong']};'>工作区管理器 Pro <span style='font-size:12px; color:{t['accent_text']}; font-weight:600;'>v{APP_VERSION}</span> — {pb.get_os_display_name()} 版</h3>
-      <p style='margin:0 0 10px 0; color:{t['text_sec']};'>
-        <b>工作区管理：</b>拖放文件/文件夹或使用 {f('Ctrl+V')} 粘贴路径导入；拖拽文件到左侧其他工作区<b>默认移动</b>（按住 <b>{copy_mod}</b> 为复制）；点击表头可<b>预览排序</b>并选择「保存此排序」或「恢复原顺序」。<br/>
-        <b>外观与主题：</b>提供 <b>GitHub 浅色</b> 与 <b>JetBrains IDEA 深色</b> 双主题，支持跟随系统、按时间段（如 19:00 至次日 07:00）自动切换或手动锁定，并自动记忆窗口尺寸与侧边栏宽度。<br/>
-        <b>全键盘检索：</b>在工作区或最近历史列表中<b>直接打字</b>即可按文件名/全拼/首字母即时过滤（默认只匹配文件名避免目录噪音；支持 <code>空格</code> 与、<code>|</code> 或、<code>!</code> 排除、含 <code>/</code> 或 <code>path:</code> 查路径），按 <b>↓</b> 选第一项、<b>{f('Return')}</b> 打开、<b>Esc</b> 清空过滤。<br/>
-        <b>最近历史：</b>{hist_source}支持直接拖拽或右键添加到任意工作区，并支持按 Word → Excel → PPT → PDF → 其他分类限流恢复。<br/>
-        <b>全局热键：</b>{hk_note}
-      </p>
+      <ul style='margin:0 0 10px 18px; padding:0; color:{t['text_sec']};'>
+        <li><b>工作区整理：</b>拖放或 {f('Ctrl+V')} 添加文件；拖到左侧工作区默认移动（按住 <b>{copy_mod}</b> 复制）。</li>
+        <li><b>最近历史归档：</b>{hist_short}；拖动文件自动弹出工作区栏，或按 {f('Ctrl+S')} 存为新工作区。</li>
+        <li><b>极速过滤：</b>列表内直接打字即可按文件名 / 全拼 / 首字母过滤（<code>空格</code> 与、<code>|</code> 或、<code>!</code> 排除）。</li>
+        <li><b>主题与热键：</b>支持 GitHub 浅色 / IDEA 深色主题，全局热键（当前 <b>{hk}</b>）可在「设置」直接按压录制。</li>
+      </ul>
 
       <h4 style='margin:12px 0 4px 0; color:{t['accent_text']};'>1. 全局与窗口控制</h4>
       <table cellspacing='0' cellpadding='0'>

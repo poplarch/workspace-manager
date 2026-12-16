@@ -3,7 +3,7 @@
 > **v1.0.0** · 跨平台文件工作区管理、Everything 风格极速检索与会话恢复工具  
 > 原生支持 **MacOS** · **Windows 10/11** · **统信 UOS v20 (Linux)**
 
-**工作区管理器 Pro** 是一款轻量、高效的桌面效率工具。你可以将分散在不同目录的项目文件、文档和文件夹按工作区分类聚合，一键批量启动、全键盘拼音检索、跨工作区拖拽整理，并在多设备或团队内部无缝分享工作区配置。
+**工作区管理器 Pro** 是一款轻量、高效的桌面效率工具。你可以将分散在不同目录的项目文件、文档和文件夹按工作区分类聚合，一键批量启动、全键盘拼音检索、跨工作区拖拽整理，并在团队内部无缝分享工作区配置。
 
 ---
 
@@ -11,7 +11,7 @@
 
 ### 1. 工作区管理与高效整理
 - **虚拟集合，不改原文件位置**：将任意磁盘文件或文件夹加入工作区，随时一键批量打开（超过 8 个条目自动弹出防误触确认）；首次初始化提供干净的空工作区开箱即用。
-- **工作区置顶与稳定排序**：支持置顶常用工作区；整理/拖拽文件期间左侧工作区列表保持位置稳定，避免光标跳动。
+- **清晰的侧边栏分组与排序**：支持置顶常用工作区（带置顶分组分隔线与右对齐计数徽章）；整理/拖拽文件期间左侧工作区列表保持位置稳定。
 - **拖拽重排与跨区整理**：
   - 列表内支持拖拽调整顺序，并显示蓝色插入指示线；
   - 拖拽文件到左侧其他工作区**默认移动**（按住 `Option` / `Ctrl` 切换为**复制**），悬停目标时实时显示 `→ 移动 N 项` 或 `+ 复制 N 项` 徽章；
@@ -22,7 +22,7 @@
 - **表头排序预览**：点击列表表头可按类型、文件名、大小、修改时间或路径**预览排序**，不破坏原手工顺序，支持一键「保存此排序」或「恢复原顺序」。
 - **断链智能修复与团队分享**：
   - 支持工作区 `.txt` 导出与导入（自动兼容 Windows UTF-8 BOM / UTF-16 / GBK 编码、首尾引号、`file:///` URI 及超长路径）；
-  - 点击顶部缺失徽章修复时，从缺失文件原目录逐级向上回退至最近存在的父目录定位，并**仅补全路径不自动打开文件**，同时自动推导同目录其余文件。
+  - 点击顶部缺失徽章修复时，从缺失文件原目录逐级向上回退至最近存在的父目录定位，并**仅补全路径不自动打开文件**。
 
 ### 2. Everything 风格检索与全键盘流
 - **全拼 / 拼音首字母过滤**：支持中文原文、全拼（如 `jiaoyima`）与首字母（如 `jym`）即时过滤。
@@ -30,19 +30,20 @@
 - **多词语法与相关度排序**：支持 `空格`（与）、`|`（或）、`!`（排除），过滤结果按前缀 > 原文 > 拼音相关度自动排序；切换工作区时自动清空过滤条件并重置高亮到第一行。
 - **全键盘闭环**：在文件列表**直接打字**即可过滤，`↓` 选中首项、`Enter / Return` 打开、`Esc` 优先清空过滤框（为空时隐藏到托盘）。
 
-### 3. 最近历史与会话恢复
-- **三端原生近期文档扫描**：
-  - **MacOS**：通过系统 Spotlight (`mdfind`) 扫描近期文档（自动排除构建/隐藏目录）+ 常用目录兜底；
-  - **Windows**：读取 WPS 注册表近期文档 + 桌面/文档/下载兜底；
-  - **统信 UOS v20**：解析 WPS `Office.conf` 与系统 `recently-used.xbel`。
-- **直连工作区与自适应列宽**：支持将最近历史文件直接拖拽或右键添加到任意指定工作区，文件名列支持按内容与可视宽度自动延展显示。
-- **分类限流恢复**：定时自动保存会话快照到 `AutoSave.txt`，恢复时按 `Word → Excel → PPT → PDF → 其他` 顺序和数量上限分批打开，防止卡顿。
+### 3. 最近历史与快捷归档
+- **三端原生近期文档扫描 & 定时自动刷新**：
+  - **MacOS**：Spotlight (`mdfind`) 扫描近期文档 + 常用目录兜底；
+  - **Windows**：WPS 注册表与系统近期文档 + 桌面/文档/下载兜底；
+  - **统信 UOS v20**：WPS `Office.conf` 与系统 `recently-used.xbel`。
+  - 后台按配置间隔自动刷新并静默备份快照，文件名列宽随内容自适应。
+- **拖拽自动弹出工作区栏**：在「最近历史」页面拖起文件时，左侧工作区栏会自动弹出，松手归档后自动收回（也可按 `⌘B` / `Ctrl+B` 手动展开）。
+- **一键存为新工作区（`⌘S` / `Ctrl+S`）**：选中文件或输入过滤规则后，按 `⌘S` / `Ctrl+S` 可直接保存为新工作区并智能预填名称。
+- **分类限流恢复**：点击「⚡ 恢复会话」（`⌘R` / `Ctrl+R`）按 `Word → Excel → PPT → PDF → 其他` 顺序与数量上限分批打开。
 
-### 4. 三端原生集成与双主题外观
-- **GitHub 浅色 & JetBrains IDEA 深色双主题**：支持 **跟随系统（自动）**（读取 MacOS / Windows / 统信 UOS 系统深浅色）、**按时间段切换深色**（如 `19:00 至次日 07:00`）以及 **手动指定** 浅色/深色。
-- **按压录制全局热键**：在「设置」中直接按压按键录制全局唤醒热键（MacOS 默认 `Ctrl+Cmd+W`，基于 Carbon 原生接口且**无需辅助功能权限**；Windows 默认 `Ctrl+Alt+W`，基于 `pynput` + `RegisterHotKey` 冲突探测；UOS 默认 `Ctrl+Alt+W`，支持 X11 热键及 Wayland `--toggle` 参数）。
-- **记忆窗口与布局尺寸**：自动记住用户调整后的窗口大小与左侧工作区栏分隔条宽度；MacOS 窗口标题动态显示当前工作区或视图名称，避免与顶部菜单栏重复；设置/帮助/更新日志弹窗自动居中于主窗口。
-- **简洁线性图标界面**：顶部导航、双栏设置与右键菜单均采用统一线性图标 + 文字排版，并按操作系统自动区分文件管理器文案（访达 / 文件资源管理器 / 文件管理器）。
+### 4. 三端原生集成、双主题与可观测性
+- **GitHub 浅色 & JetBrains IDEA 深色双主题**：支持 **跟随系统（自动）**、**按时间段切换深色**（如 `19:00 至次日 07:00`）与 **手动锁定**。
+- **按压录制全局热键**：在「设置」中直接按压按键录制（MacOS 默认 `Ctrl+Cmd+W`，无需辅助功能权限；Windows / UOS 默认 `Ctrl+Alt+W`，自动探测冲突）。
+- **记忆布局与可调日志**：自动记住窗口尺寸与侧边栏宽度；MacOS 隐藏后支持点击 Dock 图标重开；设置中提供「运行日志级别」（默认 `Silent` 不落盘，排障时可切换 `ERROR` / `INFO` / `DEBUG`）。
 
 ---
 
@@ -54,7 +55,7 @@
 
 - **MacOS (Apple Silicon)**：下载 `WorkspaceManagerPro-<版本号>-macOS-arm64.dmg`，双击打开后将 `工作区管理器 Pro.app` 拖入 `Applications` 文件夹即可。
   > 首次打开如遇未签名提示，请在系统设置「隐私与安全性」中点击「仍要打开」，或右键应用图标选择「打开」。
-- **Windows 10 / 11 (x64)**：下载 `WorkspaceManagerPro-<版本号>-Windows-x64.zip`，解压后直接双击 `WorkspaceManagerPro.exe` 运行（单文件免安装，升级时直接覆盖即可无缝保留开机自启与快捷方式）。
+- **Windows 10 / 11 (x64)**：下载 `WorkspaceManagerPro-<版本号>-Windows-x64.zip`，解压后双击 `WorkspaceManagerPro.exe` 运行（单文件免安装，升级直接覆盖即可保留自启与快捷方式）。
 - **统信 UOS v20 / Debian 系 Linux (x64 离线自包含包)**：下载 `workspace-manager-pro_<版本号>_amd64.deb`，拷贝至离线机器后在终端执行：
   ```bash
   sudo dpkg -i workspace-manager-pro_*.deb
@@ -73,20 +74,12 @@ python3 -m venv .venv
 ```
 
 #### 本地打包各平台产物
-- **MacOS (`.app`)**：
-  ```bash
-  bash packaging/macos/build_macos.sh
-  ```
-- **Windows (`.exe`)**：在 Windows 下运行 `packaging/windows/build_windows.bat`。
-- **统信 UOS v20 (`.deb`)**：
-  ```bash
-  bash packaging/uos/build_deb.sh
-  ```
+- **MacOS (`.app`)**：`bash packaging/macos/build_macos.sh`
+- **Windows (`.exe`)**：在 Windows 下运行 `packaging/windows/build_windows.bat`
+- **统信 UOS v20 (`.deb`)**：`bash packaging/uos/build_deb.sh`
 
 #### GitHub Actions 自动化多端构建
-仓库已内置 [`.github/workflows/release.yml`](.github/workflows/release.yml)，支持：
-- 在 GitHub **Actions** 页面手动点击 **Run workflow** 一键产出 `.dmg` / Windows `.zip` / 离线 `.deb`；
-- 推送 `v*` 标签（如 `git tag v1.0.0 && git push origin v1.0.0`）自动触发三端编译并创建 GitHub Release。
+仓库已内置 [`.github/workflows/release.yml`](.github/workflows/release.yml)，推送 `v*` 标签（如 `git tag v1.0.0 && git push origin v1.0.0`）自动触发三端编译并创建 GitHub Release。
 
 ---
 
@@ -101,10 +94,10 @@ python3 -m venv .venv
 | 在文件管理器中定位 | `⌘↩` | `Ctrl+Enter` |
 | 重命名工作区 / 选中文件 | `F2`（Mac 笔记本 `Fn+F2`） | `F2` |
 | 上移 / 下移文件顺序（支持多选连续移动） | `⌥↑` / `⌥↓` | `Alt+↑` / `Alt+↓` |
-| 复制文件对象 / 文件路径 | `⌘C` / `⌘⇧C` | `Ctrl+C` / `Ctrl+Shift+C` |
-| 粘贴文件 / 路径到当前工作区 | `⌘V` | `Ctrl+V` |
+| 复制文件对象 / 文件路径 / 粘贴 | `⌘C` / `⌘⇧C` / `⌘V` | `Ctrl+C` / `Ctrl+Shift+C` / `Ctrl+V` |
+| 最近历史存为新工作区 | `⌘S` | `Ctrl+S` |
 | 从列表移除 / 撤销移除 | `⌫` / `Delete`（`⌘Z` 撤销） | `Delete`（`Ctrl+Z` 撤销） |
-| 打开设置 / 使用帮助 | `⌘,` / `F1` | `Ctrl+,` / `F1` |
+| 展开/收起工作区栏 / 设置 / 帮助 | `⌘B` / `⌘,` / `F1` | `Ctrl+B` / `Ctrl+,` / `F1` |
 
 ---
 
@@ -114,14 +107,14 @@ python3 -m venv .venv
   - **MacOS**：`~/Library/Application Support/WorkspaceManagerPro/`
   - **Windows**：`%APPDATA%\WorkspaceManagerPro\`
   - **统信 UOS / Linux**：`~/.local/share/WorkspaceManagerPro/`
-- **绿色便携模式**：在程序同级目录放置一个空的 `portable.flag` 文件，工作区列表与配置文件将直接保存在程序同级 `Sessions/` 目录中，方便 U 盘或团队内网打包分发。
+- **绿色便携模式**：在程序同级目录放置一个空的 `portable.flag` 文件，工作区列表、配置与日志将直接保存在程序同级目录中。
 
 ---
 
 ## 开发与测试
 
 ```bash
-# 运行全部自动化单元测试（共 32 项，支持无界面 offscreen 模式）
+# 运行全部自动化单元测试（共 33 项，支持无界面 offscreen 模式）
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m unittest discover -s tests -v
 ```
 
