@@ -200,9 +200,10 @@ class WorkspaceManagerWindow(QMainWindow):
         # ---------------- Top Navigation Bar ----------------
         nav_bar = QFrame()
         nav_bar.setObjectName("TopNavBar")
-        nav_bar.setFixedHeight(54)
+        nav_bar.setFixedHeight(44)
         nav_layout = QHBoxLayout(nav_bar)
-        nav_layout.setContentsMargins(14, 8, 14, 8)
+        nav_layout.setContentsMargins(14, 0, 14, 0)
+        nav_layout.setSpacing(6)
 
         self.btn_toggle_sidebar = QPushButton()
         self.btn_toggle_sidebar.setObjectName("IconBtn")
@@ -210,11 +211,9 @@ class WorkspaceManagerWindow(QMainWindow):
         self.btn_toggle_sidebar.setToolTip(f"收起/展开侧边栏 ({pb.fmt_shortcut('Ctrl+B')})")
         self.btn_toggle_sidebar.clicked.connect(self.toggle_sidebar)
 
-        seg_box = QFrame()
-        seg_box.setObjectName("SegmentedContainer")
-        seg_layout = QHBoxLayout(seg_box)
-        seg_layout.setContentsMargins(3, 3, 3, 3)
-        seg_layout.setSpacing(4)
+        nav_div = QFrame()
+        nav_div.setObjectName("TopNavDivider")
+        nav_div.setFrameShape(QFrame.NoFrame)
 
         self.nav_group = QButtonGroup(self)
         self.btn_nav_ws = QPushButton("工作区管理")
@@ -229,8 +228,6 @@ class WorkspaceManagerWindow(QMainWindow):
         self.nav_group.addButton(self.btn_nav_ws, 0)
         self.nav_group.addButton(self.btn_nav_hist, 1)
         self.nav_group.buttonClicked[int].connect(self.switch_page)
-        seg_layout.addWidget(self.btn_nav_ws)
-        seg_layout.addWidget(self.btn_nav_hist)
 
         self.btn_help = QPushButton(" 帮助")
         self.btn_help.setObjectName("GhostBtn")
@@ -247,8 +244,11 @@ class WorkspaceManagerWindow(QMainWindow):
         self.btn_settings.clicked.connect(self.show_settings_dialog)
 
         nav_layout.addWidget(self.btn_toggle_sidebar)
-        nav_layout.addStretch()
-        nav_layout.addWidget(seg_box)
+        nav_layout.addSpacing(4)
+        nav_layout.addWidget(nav_div)
+        nav_layout.addSpacing(4)
+        nav_layout.addWidget(self.btn_nav_ws)
+        nav_layout.addWidget(self.btn_nav_hist)
         nav_layout.addStretch()
         nav_layout.addWidget(self.btn_help)
         nav_layout.addWidget(self.btn_settings)
@@ -260,7 +260,7 @@ class WorkspaceManagerWindow(QMainWindow):
 
         content_wrap = QWidget()
         content_layout = QVBoxLayout(content_wrap)
-        content_layout.setContentsMargins(14, 14, 14, 12)
+        content_layout.setContentsMargins(14, 10, 14, 12)
         root_layout.addWidget(content_wrap, 1)
 
         self.splitter = QSplitter(Qt.Horizontal)
@@ -2148,9 +2148,17 @@ class WorkspaceManagerWindow(QMainWindow):
     def quit_app(self):
         self._force_quit = True
         self._save_window_size()
+        for timer in self.findChildren(QTimer):
+            timer.stop()
+        app = QApplication.instance()
+        if app is not None:
+            app.removeEventFilter(self)
         self.hotkey_mgr.unregister()
         self.auto_save_session()
         self.repo.save_config()
+        if getattr(self, "tray", None) is not None:
+            self.tray.hide()
+        self.close()
         QApplication.quit()
 
 
@@ -2202,7 +2210,15 @@ def main():
 
     server.newConnection.connect(on_new_conn)
     win._bring_to_front()
-    sys.exit(app.exec_())
+    rc = app.exec_()
+    server.close()
+    del server
+    win._force_quit = True
+    win.close()
+    app.processEvents()
+    del win
+    app.processEvents()
+    sys.exit(rc)
 
 
 if __name__ == "__main__":

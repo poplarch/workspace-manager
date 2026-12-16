@@ -116,19 +116,23 @@ QLabel#AppTitle {{
     color: {t['text_strong']};
 }}
 
-QFrame#SegmentedContainer {{
-    background-color: {t['bg_seg']};
-    border-radius: 8px;
-    padding: 3px;
+QFrame#TopNavDivider {{
+    background-color: {t['divider']};
+    min-width: 1px;
+    max-width: 1px;
+    min-height: 16px;
+    max-height: 16px;
 }}
 
 QPushButton#SegBtn {{
     background-color: transparent;
     border: none;
-    border-radius: 6px;
-    min-height: 28px;
-    max-height: 28px;
-    padding: 0px 18px;
+    border-bottom: 2px solid transparent;
+    border-radius: 0px;
+    min-height: 42px;
+    max-height: 42px;
+    padding: 0px 10px;
+    margin: 0px 2px;
     font-weight: 500;
     color: {t['text_sec']};
 }}
@@ -138,10 +142,9 @@ QPushButton#SegBtn:hover {{
 }}
 
 QPushButton#SegBtn:checked {{
-    background-color: {t['bg_card']};
     color: {t['text_strong']};
     font-weight: 600;
-    border: 1px solid {t['border_light']};
+    border-bottom: 2px solid {t['accent']};
 }}
 
 /* Cards & Panels */

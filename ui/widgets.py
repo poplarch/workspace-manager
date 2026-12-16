@@ -174,7 +174,7 @@ class DropFileTable(QTableWidget):
 
     def keyPressEvent(self, event):
         key = event.key()
-        mods = event.modifiers()
+        mods = event.modifiers() & ~Qt.KeypadModifier
         if mods == Qt.ControlModifier and key == Qt.Key_A:
             self.selectAll()
             if self.on_select_all:
@@ -426,7 +426,7 @@ class WorkspaceListWidget(QListWidget):
 
     def keyPressEvent(self, event):
         key = event.key()
-        mods = event.modifiers()
+        mods = event.modifiers() & ~Qt.KeypadModifier
         if key in (Qt.Key_Return, Qt.Key_Enter) and mods == Qt.NoModifier:
             if self.on_enter_key:
                 self.on_enter_key()
@@ -628,7 +628,7 @@ class HotkeyRecorderEdit(QLineEdit):
 
     def keyPressEvent(self, event):
         key = event.key()
-        mods = event.modifiers()
+        mods = event.modifiers() & ~Qt.KeypadModifier
 
         # Escape cancels recording without closing parent dialog
         if key == Qt.Key_Escape and mods == Qt.NoModifier:

@@ -223,6 +223,15 @@ class TestUIAndInteractions(unittest.TestCase):
         self.assertEqual(len(opened), 0)
         tbl.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Return, Qt.NoModifier))
         self.assertEqual(len(opened), 1)
+        # Numpad Enter on Windows/Linux carries Qt.KeypadModifier
+        tbl.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Enter, Qt.KeypadModifier))
+        self.assertEqual(len(opened), 2)
+
+        from ui.widgets import WorkspaceListWidget
+        ws_opened = []
+        wl = WorkspaceListWidget(on_enter_key=lambda: ws_opened.append(1))
+        wl.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Enter, Qt.KeypadModifier))
+        self.assertEqual(len(ws_opened), 1)
 
     def test_prepend_new_files_and_highlight_duplicates(self):
         with tempfile.TemporaryDirectory() as td:
