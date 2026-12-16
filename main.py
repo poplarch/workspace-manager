@@ -2972,17 +2972,17 @@ class WorkspaceManagerWindow(QMainWindow):
             hk_note = f"全局唤醒（当前：<b>{hk}</b>）：使用系统原生热键接口，无需额外辅助功能权限即可后台唤醒。"
             tab_key = f"{f('Ctrl+1')} / {f('Ctrl+2')}"
         elif pb.is_windows():
-            hist_source = "自动读取 WPS 注册表近期文档，支持全拼、首字母及空格多词过滤。"
+            hist_source = "自动读取 WPS 注册表及系统近期文档，支持全拼、首字母及空格多词过滤。"
             add_key = f"{f('Ctrl+O')} / Insert"
             tray_desc = "隐藏到系统托盘"
             hk_note = f"全局唤醒（当前：<b>{hk}</b>）：支持直接按压录入并自动探测系统占用冲突。"
-            tab_key = f"{f('Ctrl+Tab')} / {f('Ctrl+1')}"
+            tab_key = f"{f('Ctrl+Tab')} / {f('Ctrl+1')} / {f('Ctrl+2')}"
         else:
             hist_source = "自动解析 WPS Office.conf 与系统 recently-used.xbel，支持全拼、首字母及空格多词过滤。"
             add_key = f"{f('Ctrl+O')} / Insert"
             tray_desc = "隐藏到系统托盘"
             hk_note = f"全局唤醒（当前：<b>{hk}</b>）：X11 可直接生效；Wayland 环境可将系统快捷键绑定到 --toggle。"
-            tab_key = f"{f('Ctrl+Tab')} / {f('Ctrl+1')}"
+            tab_key = f"{f('Ctrl+Tab')} / {f('Ctrl+1')} / {f('Ctrl+2')}"
 
         def row(key_str: str, desc: str) -> str:
             return (
@@ -2994,6 +2994,7 @@ class WorkspaceManagerWindow(QMainWindow):
                 f"</tr>"
             )
 
+        f2_desc = "重命名当前工作区或选中文件/文件夹（Mac 笔记本可按 Fn+F2）" if pb.is_macos() else "重命名当前工作区或选中文件/文件夹"
         copy_mod = "Option" if pb.is_macos() else "Ctrl"
         html = f"""
         <div style='font-size:13.5px; line-height:1.55; color:{t['text']};'>
@@ -3028,7 +3029,7 @@ class WorkspaceManagerWindow(QMainWindow):
 
           <h4 style='margin:12px 0 4px 0; color:{t['accent_text']};'>3. 工作区与文件操作</h4>
           <table cellspacing='0' cellpadding='0'>
-            {row("F2", "重命名当前工作区或选中文件/文件夹（Mac 笔记本可按 Fn+F2）")}
+            {row("F2", f2_desc)}
             {row(add_key, "添加文件或文件夹到当前工作区")}
             {row(f("Alt+Up") + " / " + f("Alt+Down"), "上移 / 下移选中文件顺序")}
             {row(f("Return"), "启动选中工作区或文件")}

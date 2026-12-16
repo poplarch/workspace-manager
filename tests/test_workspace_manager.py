@@ -835,6 +835,12 @@ class TestAdditionalFlows(unittest.TestCase):
             _center_dialog_on_parent(sd, win)
             sd.close()
 
+            # _hide_to_background sets reopen suppression and hides window cleanly
+            win._bring_to_front()
+            win._hide_to_background()
+            self.assertFalse(win.isVisible())
+            self.assertGreater(getattr(win, "_suppress_reopen_until", 0.0), 0.0)
+
             win._resize_save_timer.stop()
             win.hotkey_mgr.unregister()
             win.deleteLater()
