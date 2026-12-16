@@ -1,0 +1,136 @@
+name: Build Cross-Platform Releases
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt pyinstaller
+
+      - name: Run unit tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: .venv/bin/python -m unittest discover -s tests -v
+
+      - name: Build macOS .app
+        run: bash packaging/macos/build_macos.sh
+
+      - name: Package .dmg
+        run: |
+          mkdir -p build/dmg_stage
+          cp -R "dist/工作区管理器 Pro.app" build/dmg_stage/
+          ln -s /Applications build/dmg_stage/Applications
+          hdiutil create \
+            -volname "工作区管理器 Pro" \
+            -srcfolder build/dmg_stage \
+            -ov -format UDZO \
+            "dist/WorkspaceManagerPro-macOS-arm64.dmg"
+
+      - name: Upload macOS DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: WorkspaceManagerPro-macOS-dmg
+          path: dist/WorkspaceManagerPro-macOS-arm64.dmg
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller pillow
+
+      - name: Run unit tests
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m unittest discover -s tests -v
+
+      - name: Build Windows single-file .exe
+        run: |
+          pyinstaller --noconfirm --onefile --windowed --name "WorkspaceManagerPro" ^
+            --icon "assets\app_icon.png" ^
+            --add-data "assets\app_icon.png;assets" ^
+            main.py
+
+      - name: Upload Windows EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: WorkspaceManagerPro-Windows-exe
+          path: dist/WorkspaceManagerPro.exe
+
+  build-uos-deb:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install system and Python dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev libegl1 libxkbcommon0 libdbus-1-3
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run unit tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m unittest discover -s tests -v
+
+      - name: Build UOS v20 .deb package
+        run: bash packaging/uos/build_deb.sh
+
+      - name: Upload UOS DEB
+        uses: actions/upload-artifact@v4
+        with:
+          name: WorkspaceManagerPro-UOS-deb
+          path: dist/workspace-manager-pro_*.deb
+
+  release:
+    needs: [build-macos, build-windows, build-uos-deb]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true

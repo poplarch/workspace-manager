@@ -1,0 +1,15 @@
+# Python & virtual environment
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# PyInstaller build outputs
+build/
+dist/
+*.spec
+
+# Local user data & macOS metadata
+Sessions/
+workspace_manager_config.ini
+.DS_Store

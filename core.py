@@ -1,0 +1,414 @@
+import os
+import sys
+import configparser
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import List, Dict, Tuple
+
+APP_VERSION = "1.0.0"
+
+CHANGELOG_ENTRIES = [
+    (
+        "1.0.0",
+        "2026-12-16",
+        [
+            "跨平台支持：统一适配 macOS、Windows 10/11 与统信 UOS v20（提供 .dmg / .exe / .deb GitHub Actions 自动化构建）。",
+            "双主题与自适应切换：内置 GitHub 浅色与 JetBrains IDEA 深色主题，支持跟随系统（自动）、按时间段切换（如 19:00 至次日 07:00）与手动指定。",
+            "工作区管理：支持置顶排序、导入导出、智能断链修复、表头排序预览（保存/恢复手工顺序）、拖拽排序、跨区默认移动/按住 Option(Ctrl) 复制、多选连续上移/下移与安全移入废纸篓/回收站（多工作区联动清理）。",
+            "Everything 风格检索：支持直接打字即时过滤、全拼与拼音首字母、空格（与）/ |（或）/ !（排除）及 / 或 path: 查路径，切换工作区自动清空过滤并重置高亮到首行。",
+            "全键盘与原生体验：支持按压录制全局唤醒热键与冲突探测、F2/Fn+F2 重命名工作区或选中文件、记忆窗口尺寸与侧边栏宽度、macOS 动态窗口标题、Word→Excel→PPT→PDF 分类限流恢复及双栏设置界面。",
+        ],
+    ),
+]
+
+try:
+    from pypinyin import lazy_pinyin, Style
+    _HAS_PYPINYIN = True
+except ImportError:
+    _HAS_PYPINYIN = False
+
+
+def _build_pinyin_tokens(text: str) -> Tuple[str, str]:
+    """Return (full_pinyin_joined, initials_joined) in lowercase."""
+    if not _HAS_PYPINYIN or not text:
+        return "", ""
+    full = "".join(lazy_pinyin(text, style=Style.NORMAL)).lower()
+    initials = "".join(lazy_pinyin(text, style=Style.FIRST_LETTER)).lower()
+    return full, initials
+
+
+def resolve_data_dir(app_dir: str) -> str:
+    """Use portable app_dir if writable & already initialized (or portable.flag exists),
+    otherwise fall back to OS-standard user data directory for system-wide installs."""
+    portable_flag = os.path.join(app_dir, "portable.flag")
+    local_sessions = os.path.join(app_dir, "Sessions")
+    if os.path.exists(portable_flag) or (os.path.isdir(local_sessions) and os.access(app_dir, os.W_OK)):
+        return app_dir
+
+    if sys.platform == "win32":
+        base = os.environ.get("APPDATA", os.path.expanduser("~"))
+        return os.path.join(base, "WorkspaceManagerPro")
+    if sys.platform == "darwin":
+        return os.path.expanduser("~/Library/Application Support/WorkspaceManagerPro")
+    xdg_data = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
+    return os.path.join(xdg_data, "WorkspaceManagerPro")
+
+
+@dataclass
+class FileEntry:
+    path: str
+    name: str
+    size_bytes: int
+    size_str: str
+    mtime: float
+    time_str: str
+    sort_key: str
+    exists: bool = True
+    name_blob: str = field(default="", repr=False)
+    path_blob: str = field(default="", repr=False)
+
+    def _score_term(self, term: str) -> int:
+        if not term:
+            return 1
+        if term.startswith("path:"):
+            sub = term[5:].replace("\\", "/")
+            if not sub:
+                return 1
+            return 40 if sub in self.path_blob else 0
+        if "/" in term or "\\" in term:
+            sub = term.replace("\\", "/")
+            return 40 if sub in self.path_blob else 0
+
+        # Everything-style: default to matching filename only (avoid parent dir noise)
+        name_low = self.name.lower()
+        if name_low.startswith(term):
+            return 100
+        if term in name_low:
+            return 80
+        if term in self.name_blob:
+            return 50
+        return 0
+
+    def match_score(self, query: str) -> int:
+        """Return relevance score (>0 if matched, 0 if not). Supports space(AND), |(OR), !(NOT), and / or path:."""
+        kw = query.strip().lower()
+        if not kw:
+            return 1
+        total = 0
+        for token in kw.split():
+            if token.startswith("!") and len(token) > 1:
+                if self._score_term(token[1:]) > 0:
+                    return 0
+                total += 1
+            elif "|" in token:
+                alts = [s for s in token.split("|") if s]
+                if not alts:
+                    continue
+                best = max(self._score_term(s) for s in alts)
+                if best == 0:
+                    return 0
+                total += best
+            else:
+                sc = self._score_term(token)
+                if sc == 0:
+                    return 0
+                total += sc
+        return total if total > 0 else 1
+
+    def matches(self, query: str) -> bool:
+        return self.match_score(query) > 0
+
+    @classmethod
+    def from_path(cls, path: str) -> "FileEntry":
+        name = os.path.basename(path) or path
+        exists = os.path.exists(path)
+        if exists:
+            try:
+                is_dir = os.path.isdir(path)
+                stat = os.stat(path)
+                size_bytes = 0 if is_dir else stat.st_size
+                mtime = stat.st_mtime
+                if is_dir:
+                    # Shallow scan (direct children only, max 200) for accurate folder activity time
+                    try:
+                        with os.scandir(path) as it:
+                            for idx, child in enumerate(it):
+                                if idx >= 200:
+                                    break
+                                try:
+                                    cm = child.stat(follow_symlinks=False).st_mtime
+                                    if cm > mtime:
+                                        mtime = cm
+                                except OSError:
+                                    pass
+                    except OSError:
+                        pass
+                time_str = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S")
+                size_str = "<文件夹>" if is_dir else format_size(size_bytes)
+            except OSError:
+                size_bytes, mtime, time_str, size_str = 0, 0.0, "-", "-"
+        else:
+            size_bytes, mtime, time_str, size_str = 0, 0.0, "文件不存在", "-"
+
+        name_py, name_init = _build_pinyin_tokens(name)
+        path_py, path_init = _build_pinyin_tokens(path)
+        name_blob = f"{name.lower()} {name_py} {name_init}"
+        path_blob = f"{path.lower().replace(chr(92), '/')} {path_py} {path_init}"
+
+        return cls(
+            path=path,
+            name=name,
+            size_bytes=size_bytes,
+            size_str=size_str,
+            mtime=mtime,
+            time_str=time_str,
+            sort_key=get_sort_key(path),
+            exists=exists,
+            name_blob=name_blob,
+            path_blob=path_blob,
+        )
+
+
+def format_size(size_bytes: int) -> str:
+    if size_bytes < 1024:
+        return f"{size_bytes} B"
+    if size_bytes < 1024 * 1024:
+        return f"{size_bytes / 1024:.1f} KB"
+    if size_bytes < 1024 * 1024 * 1024:
+        return f"{size_bytes / (1024 * 1024):.2f} MB"
+    return f"{size_bytes / (1024 * 1024 * 1024):.2f} GB"
+
+
+def get_file_type_group(ext: str) -> str:
+    ext = ext.lower().lstrip(".")
+    if ext in {"doc", "docx", "wps", "rtf"}:
+        return "DOC"
+    if ext in {"xls", "xlsx", "et", "csv"}:
+        return "XLS"
+    if ext in {"ppt", "pptx", "dps"}:
+        return "PPT"
+    if ext == "pdf":
+        return "PDF"
+    if ext in {"png", "jpg", "jpeg", "gif", "bmp", "svg", "webp"}:
+        return "IMG"
+    if ext in {"py", "js", "ts", "ahk", "c", "cpp", "h", "java", "go", "rs", "json", "xml", "md", "txt"}:
+        return "CODE"
+    if ext in {"zip", "rar", "7z", "tar", "gz"}:
+        return "ZIP"
+    return "OTHER"
+
+
+def get_sort_key(path: str) -> str:
+    if os.path.isdir(path):
+        return f"00_DIR_{os.path.basename(path)}"
+    _, ext = os.path.splitext(path)
+    group = get_file_type_group(ext)
+    return f"{group}_{ext.lower().lstrip('.')}_{os.path.basename(path)}"
+
+
+class WorkspaceRepo:
+    """Manages Sessions/*.txt and workspace_manager_config.ini (compatible with AHK format)."""
+
+    def __init__(self, app_dir: str):
+        self.app_dir = app_dir
+        self.base_dir = resolve_data_dir(app_dir)
+        os.makedirs(self.base_dir, exist_ok=True)
+        self.session_dir = os.path.join(self.base_dir, "Sessions")
+        self.autosave_file = os.path.join(self.session_dir, "AutoSave.txt")
+        self.ini_file = os.path.join(self.base_dir, "workspace_manager_config.ini")
+        os.makedirs(self.session_dir, exist_ok=True)
+
+        self.config: Dict[str, object] = {
+            "autoSaveInterval": 1,
+            "restoreWpsCount": 3,
+            "restoreEtCount": 3,
+            "restoreWppCount": 3,
+            "restorePdfCount": 3,
+            "maxScanFiles": 40,
+            "fontSize": 14,
+            "lastWorkspace": "",
+            "winW": 1180,
+            "winH": 740,
+            "sidebarWidth": 250,
+            "pinnedWorkspaces": [],
+            "globalHotkey": "Alt+W",
+            "hideAfterLaunch": False,
+            "minimizeOnClose": True,
+            "themeMode": "system",
+            "darkStartHour": 19,
+            "darkEndHour": 7,
+        }
+        self.load_config()
+
+    def load_config(self) -> None:
+        if not os.path.exists(self.ini_file):
+            return
+        cp = configparser.ConfigParser(interpolation=None)
+        try:
+            cp.read(self.ini_file, encoding="utf-8")
+            if cp.has_section("Settings"):
+                s = cp["Settings"]
+                self.config["autoSaveInterval"] = s.getint("AutoSaveInterval", 1)
+                self.config["restoreWpsCount"] = s.getint("RestoreWpsCount", 3)
+                self.config["restoreEtCount"] = s.getint("RestoreEtCount", 3)
+                self.config["restoreWppCount"] = s.getint("RestoreWppCount", 3)
+                self.config["restorePdfCount"] = s.getint("RestorePdfCount", 3)
+                self.config["maxScanFiles"] = s.getint("MaxScanFiles", 40)
+                self.config["fontSize"] = s.getint("FontSize", 14)
+                self.config["globalHotkey"] = s.get("GlobalHotkey", "Alt+W")
+                self.config["hideAfterLaunch"] = s.getboolean("HideAfterLaunch", False)
+                self.config["minimizeOnClose"] = s.getboolean("MinimizeOnClose", True)
+                self.config["themeMode"] = s.get("ThemeMode", "system")
+                self.config["darkStartHour"] = s.getint("DarkStartHour", 19)
+                self.config["darkEndHour"] = s.getint("DarkEndHour", 7)
+            if cp.has_section("State"):
+                self.config["lastWorkspace"] = cp["State"].get("LastWorkspace", "")
+                pinned_raw = cp["State"].get("PinnedWorkspaces", "")
+                self.config["pinnedWorkspaces"] = [x for x in pinned_raw.split("|") if x]
+            if cp.has_section("UI"):
+                self.config["winW"] = cp["UI"].getint("w", 1180)
+                self.config["winH"] = cp["UI"].getint("h", 740)
+                self.config["sidebarWidth"] = cp["UI"].getint("sidebarWidth", 250)
+        except Exception:
+            pass
+
+    def save_config(self) -> None:
+        cp = configparser.ConfigParser(interpolation=None)
+        cp["Settings"] = {
+            "AutoSaveInterval": str(self.config["autoSaveInterval"]),
+            "RestoreWpsCount": str(self.config["restoreWpsCount"]),
+            "RestoreEtCount": str(self.config["restoreEtCount"]),
+            "RestoreWppCount": str(self.config["restoreWppCount"]),
+            "RestorePdfCount": str(self.config.get("restorePdfCount", 3)),
+            "MaxScanFiles": str(self.config["maxScanFiles"]),
+            "FontSize": str(self.config["fontSize"]),
+            "GlobalHotkey": str(self.config.get("globalHotkey", "Alt+W")),
+            "HideAfterLaunch": str(self.config.get("hideAfterLaunch", False)),
+            "MinimizeOnClose": str(self.config.get("minimizeOnClose", True)),
+            "ThemeMode": str(self.config.get("themeMode", "system")),
+            "DarkStartHour": str(self.config.get("darkStartHour", 19)),
+            "DarkEndHour": str(self.config.get("darkEndHour", 7)),
+        }
+        cp["State"] = {
+            "LastWorkspace": str(self.config["lastWorkspace"]),
+            "PinnedWorkspaces": "|".join(self.config.get("pinnedWorkspaces", [])),
+        }
+        cp["UI"] = {
+            "w": str(self.config["winW"]),
+            "h": str(self.config["winH"]),
+            "sidebarWidth": str(self.config.get("sidebarWidth", 250)),
+        }
+        with open(self.ini_file, "w", encoding="utf-8") as f:
+            cp.write(f)
+
+    def is_pinned(self, name: str) -> bool:
+        return name in self.config.get("pinnedWorkspaces", [])
+
+    def toggle_pin(self, name: str) -> bool:
+        pinned = list(self.config.get("pinnedWorkspaces", []))
+        if name in pinned:
+            pinned.remove(name)
+            result = False
+        else:
+            pinned.append(name)
+            result = True
+        self.config["pinnedWorkspaces"] = pinned
+        self.save_config()
+        return result
+
+    def rename_pinned(self, old_name: str, new_name: str) -> None:
+        pinned = list(self.config.get("pinnedWorkspaces", []))
+        if old_name in pinned:
+            pinned = [new_name if x == old_name else x for x in pinned]
+            self.config["pinnedWorkspaces"] = pinned
+            self.save_config()
+
+    def remove_pinned(self, name: str) -> None:
+        pinned = list(self.config.get("pinnedWorkspaces", []))
+        if name in pinned:
+            pinned.remove(name)
+            self.config["pinnedWorkspaces"] = pinned
+            self.save_config()
+
+    def list_workspaces(self) -> List[Tuple[str, float, bool]]:
+        """Return [(name, mtime, is_pinned)] with pinned first (sorted by mtime desc), then normal (mtime desc)."""
+        pinned_set = set(self.config.get("pinnedWorkspaces", []))
+        pinned_items = []
+        normal_items = []
+        for fn in os.listdir(self.session_dir):
+            if fn.endswith(".txt") and fn != "AutoSave.txt":
+                name = fn[:-4]
+                full = os.path.join(self.session_dir, fn)
+                mtime = os.path.getmtime(full)
+                if name in pinned_set:
+                    pinned_items.append((name, mtime, True))
+                else:
+                    normal_items.append((name, mtime, False))
+        pinned_items.sort(key=lambda x: x[1], reverse=True)
+        normal_items.sort(key=lambda x: x[1], reverse=True)
+        return pinned_items + normal_items
+
+    def ws_path(self, name: str) -> str:
+        return os.path.join(self.session_dir, f"{name}.txt")
+
+    def load_file_list(self, file_path: str) -> List[str]:
+        if not os.path.exists(file_path):
+            return []
+        with open(file_path, "r", encoding="utf-8") as f:
+            return [line.strip() for line in f if line.strip()]
+
+    def save_file_list(self, file_path: str, paths: List[str]) -> None:
+        with open(file_path, "w", encoding="utf-8") as f:
+            for p in paths:
+                f.write(p + "\n")
+
+    def build_ordered_restore_list(self, paths: List[str]) -> Tuple[List[str], Dict[str, int]]:
+        """Port of RestoreAutoSavedSessionWithLimits: Word -> Excel -> PPT -> PDF -> Other."""
+        limits = {
+            "DOC": int(self.config["restoreWpsCount"]),
+            "XLS": int(self.config["restoreEtCount"]),
+            "PPT": int(self.config["restoreWppCount"]),
+            "PDF": int(self.config.get("restorePdfCount", 3)),
+            "OTHER": 5,
+        }
+        buckets: Dict[str, List[str]] = {"DOC": [], "XLS": [], "PPT": [], "PDF": [], "OTHER": []}
+
+        for p in paths:
+            if not os.path.exists(p):
+                continue
+            _, ext = os.path.splitext(p)
+            grp = get_file_type_group(ext)
+            key = grp if grp in ("DOC", "XLS", "PPT", "PDF") else "OTHER"
+            if len(buckets[key]) < limits[key]:
+                buckets[key].append(p)
+
+        ordered = buckets["DOC"] + buckets["XLS"] + buckets["PPT"] + buckets["PDF"] + buckets["OTHER"]
+        counts = {k: len(v) for k, v in buckets.items()}
+        return ordered, counts
+
+
+def resolve_effective_theme(
+    mode: str,
+    dark_start: int = 19,
+    dark_end: int = 7,
+    system_is_dark_fn=None,
+    now_hour: int = None,
+) -> str:
+    """Resolve 'light' or 'dark' from themeMode ('system', 'schedule', 'light', 'dark')."""
+    m = (mode or "system").strip().lower()
+    if m == "dark":
+        return "dark"
+    if m == "light":
+        return "light"
+    if m == "schedule":
+        hr = datetime.now().hour if now_hour is None else int(now_hour) % 24
+        s = int(dark_start) % 24
+        e = int(dark_end) % 24
+        if s > e:
+            return "dark" if (hr >= s or hr < e) else "light"
+        if s < e:
+            return "dark" if (s <= hr < e) else "light"
+        return "light"
+    if system_is_dark_fn is not None:
+        return "dark" if system_is_dark_fn() else "light"
+    return "light"
