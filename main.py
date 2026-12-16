@@ -574,7 +574,7 @@ class WorkspaceManagerWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+F"), self, self.focus_search)
         QShortcut(QKeySequence("Ctrl+O"), self, self.browse_and_add_files)
         QShortcut(QKeySequence("Insert"), self, self.browse_and_add_files)
-        QShortcut(QKeySequence("Ctrl+S"), self, self.manual_save_session)
+        QShortcut(QKeySequence("Ctrl+S"), self, self.handle_ctrl_s)
         QShortcut(QKeySequence("Ctrl+R"), self, self.restore_autosaved_session)
         QShortcut(QKeySequence("Ctrl+,"), self, self.show_settings_dialog)
         QShortcut(QKeySequence("Ctrl+B"), self, self.toggle_sidebar)
@@ -1935,7 +1935,7 @@ class WorkspaceManagerWindow(QMainWindow):
             for n in other_ws:
                 add_sub.addAction(n, lambda checked=False, t=n: self.transfer_files_to_ws(t, move=False))
                 move_sub.addAction(n, lambda checked=False, t=n: self.transfer_files_to_ws(t, move=True))
-            menu.addSeparator()
+        menu.addSeparator()
 
         menu.addAction(make_icon("copy", ic), f"复制文件对象 ({pb.fmt_shortcut('Ctrl+C')})", self.copy_selected_file_objects)
         menu.addAction(make_icon("copy", ic), f"复制文件路径 ({pb.fmt_shortcut('Ctrl+Shift+C')})", self.copy_selected_paths)
@@ -1956,6 +1956,7 @@ class WorkspaceManagerWindow(QMainWindow):
             ws_sub = menu.addMenu(make_icon("folder", ic), "添加到指定工作区")
             for n in all_ws:
                 ws_sub.addAction(n, lambda checked=False, t=n: self._add_history_to_target_ws(t))
+        menu.addAction(make_icon("plus", ic), f"保存为新工作区... ({pb.fmt_shortcut('Ctrl+S')})", self.save_history_as_new_workspace)
         menu.addSeparator()
         menu.addAction(make_icon("locate", ic), f"{pb.get_reveal_action_label()} ({pb.fmt_shortcut('Ctrl+Return')})", self.open_selected_folders)
         menu.addAction(make_icon("copy", ic), f"复制文件对象 ({pb.fmt_shortcut('Ctrl+C')})", self.copy_selected_file_objects)
@@ -1970,6 +1971,52 @@ class WorkspaceManagerWindow(QMainWindow):
             self.add_paths_to_current_ws(paths)
         else:
             self._transfer_paths_to_ws(target_ws, paths, move=False)
+
+    def handle_ctrl_s(self):
+        if self.pages.currentIndex() == 1:
+            self.save_history_as_new_workspace()
+        elif self.current_ws_name:
+            self.save_current_ws()
+            self.statusBar().showMessage(f"已保存工作区 [{self.current_ws_name}]")
+        else:
+            self.manual_save_session()
+
+    def save_history_as_new_workspace(self):
+        sel_paths = self._get_selected_paths(self.hist_table)
+        if sel_paths:
+            paths = sel_paths
+            scope_desc = f"选中的 {len(paths)} 个文件"
+        elif self.filtered_recent_files:
+            paths = [f.path for f in self.filtered_recent_files]
+            scope_desc = f"当前展示的 {len(paths)} 个文件"
+        else:
+            QMessageBox.information(self, "提示", "当前没有可保存的历史文件。")
+            return
+
+        kw = self.search_edit.text().strip() if hasattr(self, "search_edit") else ""
+        clean_kw = "".join(ch for ch in kw if ch not in '\\/:*?"<>|').strip()
+        default_name = f"历史-{clean_kw[:24]}" if clean_kw else time.strftime("最近历史-%m%d")
+
+        name, ok = QInputDialog.getText(
+            self, "保存为新工作区", f"将{scope_desc}保存为工作区名称:", text=default_name
+        )
+        if not ok or not name.strip():
+            return
+        name = name.strip()
+        if os.path.exists(self.repo.ws_path(name)):
+            if QMessageBox.question(
+                self,
+                "工作区已存在",
+                f"工作区 [{name}] 已存在。\n是否将这 {len(paths)} 个文件合并添加到该工作区顶部？",
+            ) == QMessageBox.Yes:
+                self._transfer_paths_to_ws(name, paths, move=False)
+            return
+
+        self.repo.save_file_list(self.repo.ws_path(name), paths)
+        self.current_ws_name = name
+        self.refresh_workspace_list()
+        self.on_ws_selected()
+        self.statusBar().showMessage(f"已将 {len(paths)} 个文件保存为新工作区 [{name}]")
 
     def _update_selection_status(self, table: QTableWidget):
         count = len(table.selectionModel().selectedRows())

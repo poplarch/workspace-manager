@@ -733,6 +733,15 @@ class TestAdditionalFlows(unittest.TestCase):
             win._add_history_to_target_ws("WS_HistTarget")
             self.assertEqual(win.repo.load_file_list(win.repo.ws_path("WS_HistTarget")), [f_pre])
 
+            # Ctrl+S / Cmd+S in Recent History saves selected (or filtered) files as a new workspace
+            win.switch_page(1)
+            win.hist_table.clearSelection()
+            with patch("main.QInputDialog.getText", return_value=("过滤归档区", True)) as mock_inp:
+                win.handle_ctrl_s()
+                self.assertEqual(mock_inp.call_args[1]["text"], "历史-report")
+            self.assertEqual(win.repo.load_file_list(win.repo.ws_path("过滤归档区")), [f_pre, f_sub])
+            win.switch_page(0)
+
             # Temporary workspace sidebar in Recent History tab (via top-left toggle / Ctrl+B)
             win.show()
             QApplication.processEvents()

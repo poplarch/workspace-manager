@@ -522,7 +522,7 @@ def show_help_dialog(parent: QWidget, repo: WorkspaceRepo, theme_name: str = "li
 
       <h4 style='margin:12px 0 4px 0; color:{t['accent_text']};'>4. 会话恢复与剪贴板</h4>
       <table cellspacing='0' cellpadding='0'>
-        {row(f("Ctrl+S"), "手动保存会话快照")}
+        {row(f("Ctrl+S"), "最近历史中将选中/过滤文件存为新工作区；工作区页保存列表")}
         {row(f("Ctrl+R"), "按分类限流恢复会话")}
         {row(f("Ctrl+A"), "全选当前列表")}
         {row(f("Ctrl+C"), "复制选中文件对象")}
