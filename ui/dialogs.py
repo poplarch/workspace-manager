@@ -435,7 +435,7 @@ def show_help_dialog(parent: QWidget, repo: WorkspaceRepo, theme_name: str = "li
     dlg = QDialog(parent)
     dlg.setWindowTitle("使用帮助")
     dlg.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
-    dlg.resize(600, 580)
+    dlg.resize(620, 600)
     layout = QVBoxLayout(dlg)
     layout.setContentsMargins(16, 16, 16, 16)
     t = get_theme_tokens(theme_name)
@@ -478,12 +478,12 @@ def show_help_dialog(parent: QWidget, repo: WorkspaceRepo, theme_name: str = "li
     html = f"""
     <div style='font-size:13.5px; line-height:1.55; color:{t['text']};'>
       <h3 style='margin:0 0 8px 0; color:{t['text_strong']};'>工作区管理器 Pro <span style='font-size:12px; color:{t['accent_text']}; font-weight:600;'>v{APP_VERSION}</span> — {pb.get_os_display_name()} 版</h3>
-      <ul style='margin:0 0 10px 18px; padding:0; color:{t['text_sec']};'>
-        <li><b>工作区整理：</b>拖放或 {f('Ctrl+V')} 添加文件；拖到左侧工作区默认移动（按住 <b>{copy_mod}</b> 复制）。</li>
-        <li><b>最近历史归档：</b>{hist_short}；拖动文件自动弹出工作区栏，或按 {f('Ctrl+S')} 存为新工作区。</li>
-        <li><b>极速过滤：</b>列表内直接打字即可按文件名 / 全拼 / 首字母过滤（<code>空格</code> 与、<code>|</code> 或、<code>!</code> 排除）。</li>
-        <li><b>主题与热键：</b>支持 GitHub 浅色 / IDEA 深色主题，全局热键（当前 <b>{hk}</b>）可在「设置」直接按压录制。</li>
-      </ul>
+      <div style='margin:0 0 10px 0; color:{t['text_sec']};'>
+        <p style='margin:2px 0;'>• <b>工作区：</b>拖放或 {f('Ctrl+V')} 添加；拖到左侧工作区默认移动（按住 {copy_mod} 复制）</p>
+        <p style='margin:2px 0;'>• <b>最近历史：</b>{hist_short}；拖起自动弹出工作区栏，{f('Ctrl+S')} 存为新工作区</p>
+        <p style='margin:2px 0;'>• <b>极速过滤：</b>列表内直接打字，支持全拼/首字母（空格 与、| 或、! 排除）</p>
+        <p style='margin:2px 0;'>• <b>主题热键：</b>GitHub 浅色 / IDEA 深色；全局热键 <b>{hk}</b> 可在「设置」按压录制</p>
+      </div>
 
       <h4 style='margin:12px 0 4px 0; color:{t['accent_text']};'>1. 全局与窗口控制</h4>
       <table cellspacing='0' cellpadding='0'>
