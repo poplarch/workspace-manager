@@ -288,11 +288,10 @@ class WorkspaceManagerWindow(QMainWindow):
         new_ws_row.setSpacing(6)
         self.ws_name_edit = QLineEdit()
         self.ws_name_edit.setFixedHeight(34)
-        self.ws_name_edit.setPlaceholderText("输入新工作区名称...")
+        self.ws_name_edit.setPlaceholderText("新工作区名称...")
         self.ws_name_edit.returnPressed.connect(self.create_workspace)
         self.btn_new_ws = QPushButton("新建")
         self.btn_new_ws.setFixedHeight(34)
-        self.btn_new_ws.setObjectName("PrimaryBtn")
         self.btn_new_ws.clicked.connect(self.create_workspace)
         new_ws_row.addWidget(self.ws_name_edit, alignment=Qt.AlignVCenter)
         new_ws_row.addWidget(self.btn_new_ws, alignment=Qt.AlignVCenter)
@@ -706,7 +705,8 @@ class WorkspaceManagerWindow(QMainWindow):
         self.tray.setToolTip("工作区管理器 Pro")
         self.tray.activated.connect(self._on_tray_activated)
         self.refresh_tray_menu()
-        self.tray.show()
+        if QApplication.platformName() != "offscreen":
+            self.tray.show()
 
     def _on_tray_activated(self, reason):
         if reason == QSystemTrayIcon.DoubleClick:

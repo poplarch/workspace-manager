@@ -323,7 +323,8 @@ class WorkspaceItemDelegate(QStyledItemDelegate):
 
     def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
         is_last_pinned = bool(index.data(Qt.UserRole + 3))
-        return QSize(option.rect.width(), 44 if is_last_pinned else 36)
+        w = option.rect.width() if option.rect.isValid() and option.rect.width() > 0 else 200
+        return QSize(w, 40 if is_last_pinned else 32)
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex):
         painter.save()
@@ -337,71 +338,62 @@ class WorkspaceItemDelegate(QStyledItemDelegate):
             count = 0
         is_last_pinned = bool(index.data(Qt.UserRole + 3))
 
-        row_rect = option.rect.adjusted(2, 2, -2, -9 if is_last_pinned else -2)
+        row_rect = option.rect.adjusted(0, 1, 0, -9 if is_last_pinned else -1)
         is_selected = bool(option.state & QStyle.State_Selected)
         is_hover = bool(option.state & QStyle.State_MouseOver)
 
         if is_selected:
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(t["accent_tint"]))
-            painter.drawRoundedRect(QRectF(row_rect), 6, 6)
+            painter.setPen(QPen(QColor(t["border"]), 1))
+            painter.setBrush(QColor(t["bg_pressed"] if self.theme == "light" else t["bg_hover"]))
+            painter.drawRoundedRect(QRectF(row_rect).adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
         elif is_hover:
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(t["bg_hover"]))
-            painter.drawRoundedRect(QRectF(row_rect), 6, 6)
+            painter.drawRoundedRect(QRectF(row_rect), 7, 7)
 
-        # Right-aligned count pill
+        # Right-aligned muted count text (clean, no noisy capsule border)
         count_str = str(count)
-        badge_font = QFont(option.font)
-        badge_font.setPixelSize(max(11, option.font.pixelSize() - 2 if option.font.pixelSize() > 0 else 11))
-        badge_font.setWeight(QFont.DemiBold)
-        painter.setFont(badge_font)
-        bfm = painter.fontMetrics()
-        pill_w = max(24, bfm.horizontalAdvance(count_str) + 12)
-        pill_h = 19
-        pill_x = row_rect.right() - pill_w - 8
-        pill_y = row_rect.center().y() - pill_h / 2.0
-        pill_rect = QRectF(pill_x, pill_y, pill_w, pill_h)
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(t["badge_bg"] if is_selected else t["bg_elevated"]))
-        painter.drawRoundedRect(pill_rect, pill_h / 2.0, pill_h / 2.0)
-        painter.setPen(QColor(t["badge_text"] if is_selected else t["text_sec"]))
-        painter.drawText(pill_rect, Qt.AlignCenter, count_str)
+        cnt_font = QFont(option.font)
+        cnt_font.setPixelSize(max(11, option.font.pixelSize() - 1 if option.font.pixelSize() > 0 else 12))
+        painter.setFont(cnt_font)
+        cfm = painter.fontMetrics()
+        cnt_w = cfm.horizontalAdvance(count_str)
+        cnt_x = row_rect.right() - cnt_w - 10
+        painter.setPen(QColor(t["text_sec"]))
+        painter.drawText(
+            QRectF(cnt_x, row_rect.top(), cnt_w + 2, row_rect.height()),
+            Qt.AlignVCenter | Qt.AlignRight,
+            count_str,
+        )
 
-        right_edge = pill_x - 6
+        right_edge = cnt_x - 8
         if is_pinned:
             pin_size = 13
             pin_x = int(right_edge - pin_size)
             pin_y = int(row_rect.center().y() - pin_size / 2.0)
-            pin_color = t["accent_text"] if is_selected else t["icon"]
-            make_icon("pin", pin_color, pin_size).paint(painter, pin_x, pin_y, pin_size, pin_size)
+            make_icon("pin", t["text_sec"], pin_size).paint(painter, pin_x, pin_y, pin_size, pin_size)
             right_edge = pin_x - 6
 
         # Left-aligned workspace name (uniform X across pinned and normal items)
         text_font = QFont(option.font)
-        text_font.setWeight(QFont.DemiBold if (is_selected or is_pinned) else QFont.Normal)
+        text_font.setWeight(QFont.Medium if is_selected else QFont.Normal)
         painter.setFont(text_font)
         tfm = painter.fontMetrics()
         text_left = row_rect.left() + 10
         avail_w = max(20, int(right_edge - text_left))
         elided = tfm.elidedText(str(name), Qt.ElideRight, avail_w)
-        painter.setPen(QColor(t["accent_text"] if is_selected else t["text"]))
+        painter.setPen(QColor(t["text_strong"] if is_selected else t["text"]))
         painter.drawText(
             QRectF(text_left, row_rect.top(), avail_w, row_rect.height()),
             Qt.AlignVCenter | Qt.AlignLeft,
             elided,
         )
 
-        # Bottom visual separation: stronger group divider after last pinned item, subtle hairline otherwise
+        # Single clean group divider only between pinned and normal workspaces
         if is_last_pinned:
             div_y = option.rect.bottom() - 4
-            painter.setPen(QPen(QColor(t["border"]), 1))
-            painter.drawLine(option.rect.left() + 8, div_y, option.rect.right() - 8, div_y)
-        else:
-            hair = QColor(t["border_light"])
-            hair.setAlpha(150)
-            painter.setPen(QPen(hair, 1))
-            painter.drawLine(option.rect.left() + 10, option.rect.bottom(), option.rect.right() - 10, option.rect.bottom())
+            painter.setPen(QPen(QColor(t["border_light"]), 1))
+            painter.drawLine(option.rect.left() + 4, div_y, option.rect.right() - 4, div_y)
 
         painter.restore()
 
@@ -419,6 +411,11 @@ class WorkspaceListWidget(QListWidget):
         self._hover_count = 0
         self._delegate = WorkspaceItemDelegate(self)
         self.setItemDelegate(self._delegate)
+        self.setStyleSheet(
+            "QListWidget { border: none; outline: none; padding: 0px; }"
+            "QListWidget::item { padding: 0px; margin: 0px; border: none; background: transparent; }"
+            "QListWidget::item:hover, QListWidget::item:selected, QListWidget::item:selected:!active { background: transparent; }"
+        )
         self.setMouseTracking(True)
         self.setAcceptDrops(True)
         self.setDropIndicatorShown(False)
@@ -766,7 +763,7 @@ class CleanComboBox(QPushButton):
                 act.setCheckable(True)
                 act.setChecked(is_cur)
             act.triggered.connect(lambda checked=False, idx=i: self.setCurrentIndex(idx))
-        item_pad = "7px 16px 7px 26px" if use_native_check else "7px 14px"
+        item_pad = "6px 14px 6px 6px" if use_native_check else "6px 12px"
         menu.setStyleSheet(
             f"QMenu {{ background-color: {t['bg_card']}; border: 1px solid {t['border']}; padding: 5px; color: {t['text']}; }}"
             f"QMenu::item {{ padding: {item_pad}; border-radius: 6px; color: {t['text']}; }}"

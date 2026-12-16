@@ -30,8 +30,10 @@ GITHUB_LIGHT: Dict[str, str] = {
     "accent_tint": "#DDF4FF",
     "accent_tint_inactive": "#EBF5FF",
     "accent_text": "#0550AE",
-    "badge_bg": "#DDF4FF",
-    "badge_text": "#0969DA",
+    "sel_bg": "#EAECEF",
+    "sel_bg_inactive": "#F3F4F6",
+    "badge_bg": "#F3F4F6",
+    "badge_text": "#57606A",
     "danger": "#CF222E",
     "danger_bg": "#FFEBE9",
     "danger_hover": "#FFD8D5",
@@ -63,8 +65,10 @@ IDEA_DARK: Dict[str, str] = {
     "accent_tint": "#2E436E",
     "accent_tint_inactive": "#263554",
     "accent_text": "#8AB4F8",
-    "badge_bg": "#25324D",
-    "badge_text": "#6B9BFA",
+    "sel_bg": "#35373B",
+    "sel_bg_inactive": "#2E3034",
+    "badge_bg": "#35373B",
+    "badge_text": "#9DA0A8",
     "danger": "#F75464",
     "danger_bg": "#402529",
     "danger_hover": "#522B31",
@@ -133,7 +137,7 @@ QPushButton#SegBtn:hover {{
 
 QPushButton#SegBtn:checked {{
     background-color: {t['bg_card']};
-    color: {t['accent_text']};
+    color: {t['text_strong']};
     font-weight: 600;
     border: 1px solid {t['border_light']};
 }}
@@ -229,8 +233,8 @@ QTableWidget {{
     border: none;
     gridline-color: transparent;
     outline: none;
-    selection-background-color: {t['accent_tint']};
-    selection-color: {t['accent_text']};
+    selection-background-color: {t['sel_bg']};
+    selection-color: {t['text_strong']};
 }}
 
 QTableWidget::item {{
@@ -238,18 +242,14 @@ QTableWidget::item {{
     border-bottom: 1px solid {t['divider']};
 }}
 
-QTableWidget::item:hover {{
-    background-color: {t['bg_hover']};
-}}
-
 QTableWidget::item:selected {{
-    background-color: {t['accent_tint']};
-    color: {t['accent_text']};
+    background-color: {t['sel_bg']};
+    color: {t['text_strong']};
 }}
 
 QTableWidget::item:selected:!active {{
-    background-color: {t['accent_tint_inactive']};
-    color: {t['accent_text']};
+    background-color: {t['sel_bg_inactive']};
+    color: {t['text_strong']};
 }}
 
 QHeaderView::section {{
