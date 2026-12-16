@@ -9,16 +9,21 @@ from urllib.parse import unquote, urlparse
 
 APP_VERSION = "1.0.0"
 
+
+def default_global_hotkey() -> str:
+    """Return platform-appropriate default global wake hotkey."""
+    return "Ctrl+Cmd+W" if sys.platform == "darwin" else "Ctrl+Alt+W"
+
 CHANGELOG_ENTRIES = [
     (
         "1.0.0",
         "2026-12-16",
         [
-            "跨平台支持：统一适配 macOS、Windows 10/11 与统信 UOS v20（提供 .dmg / .exe / .deb GitHub Actions 自动化构建）。",
+            "跨平台支持：统一适配 MacOS、Windows 10/11 与统信 UOS v20（提供 .dmg / Windows 便携压缩包 / 离线自包含 .deb 的 GitHub Actions 自动化构建）。",
             "双主题与自适应切换：内置 GitHub 浅色与 JetBrains IDEA 深色主题，支持跟随系统（自动）、按时间段切换（如 19:00 至次日 07:00）与手动指定。",
-            "工作区管理：支持置顶排序、导入导出、智能断链修复、表头排序预览（保存/恢复手工顺序）、拖拽排序、跨区默认移动/按住 Option(Ctrl) 复制、多选连续上移/下移与安全移入废纸篓/回收站（多工作区联动清理）。",
-            "Everything 风格检索：支持直接打字即时过滤、全拼与拼音首字母、空格（与）/ |（或）/ !（排除）及 / 或 path: 查路径，切换工作区自动清空过滤并重置高亮到首行。",
-            "全键盘与原生体验：支持按压录制全局唤醒热键与冲突探测、F2/Fn+F2 重命名工作区或选中文件、记忆窗口尺寸与侧边栏宽度、macOS 动态窗口标题、Word→Excel→PPT→PDF 分类限流恢复及双栏设置界面。",
+            "工作区管理：支持置顶排序、导入导出（兼容 Windows UTF-8 BOM / UTF-16 / GBK / 引号与超长路径）、智能断链修复（逐级回退最近存在目录且仅补全不自动打开）、表头排序预览、拖拽排序、跨区默认移动/按住 Option(Ctrl) 复制、多选连续上移/下移、Delete 移除后 Ctrl/Cmd+Z 撤销恢复与安全移入废纸篓/回收站。",
+            "Everything 风格检索：支持直接打字即时过滤、全拼与拼音首字母、空格（与）/ |（或）/ !（排除）及 / 或 path: 查路径，切换工作区自动清空过滤并重置高亮到首行；最近历史列表支持文件名列宽自适应。",
+            "全键盘与原生体验：支持按压录制全局唤醒热键（MacOS 默认 Ctrl+Cmd+W，Windows/UOS 默认 Ctrl+Alt+W）与冲突探测、F2/Fn+F2 重命名、记忆窗口尺寸与侧边栏宽度、MacOS 动态窗口标题、Word→Excel→PPT→PDF 分类限流恢复及居中双栏设置界面。",
         ],
     ),
 ]
@@ -264,7 +269,7 @@ class WorkspaceRepo:
             "winH": 740,
             "sidebarWidth": 250,
             "pinnedWorkspaces": [],
-            "globalHotkey": "Alt+W",
+            "globalHotkey": default_global_hotkey(),
             "hideAfterLaunch": False,
             "minimizeOnClose": True,
             "themeMode": "system",
@@ -288,7 +293,7 @@ class WorkspaceRepo:
                 self.config["restorePdfCount"] = s.getint("RestorePdfCount", 3)
                 self.config["maxScanFiles"] = s.getint("MaxScanFiles", 40)
                 self.config["fontSize"] = s.getint("FontSize", 14)
-                self.config["globalHotkey"] = s.get("GlobalHotkey", "Alt+W")
+                self.config["globalHotkey"] = s.get("GlobalHotkey", default_global_hotkey())
                 self.config["hideAfterLaunch"] = s.getboolean("HideAfterLaunch", False)
                 self.config["minimizeOnClose"] = s.getboolean("MinimizeOnClose", True)
                 self.config["themeMode"] = s.get("ThemeMode", "system")
@@ -315,7 +320,7 @@ class WorkspaceRepo:
             "RestorePdfCount": str(self.config.get("restorePdfCount", 3)),
             "MaxScanFiles": str(self.config["maxScanFiles"]),
             "FontSize": str(self.config["fontSize"]),
-            "GlobalHotkey": str(self.config.get("globalHotkey", "Alt+W")),
+            "GlobalHotkey": str(self.config.get("globalHotkey", default_global_hotkey())),
             "HideAfterLaunch": str(self.config.get("hideAfterLaunch", False)),
             "MinimizeOnClose": str(self.config.get("minimizeOnClose", True)),
             "ThemeMode": str(self.config.get("themeMode", "system")),

@@ -22,6 +22,7 @@ from core import (
     get_file_type_group,
     resolve_data_dir,
     resolve_effective_theme,
+    default_global_hotkey,
     _clean_imported_path,
     _win_fs_path,
 )
@@ -781,6 +782,56 @@ class TestAdditionalFlows(unittest.TestCase):
                 mock_open.assert_not_called()
             self.assertEqual([f.path for f in win.current_ws_files], [real_doc])
             win.hotkey_mgr.unregister()
+
+    def test_undo_remove_and_default_hotkey_and_hist_col_width(self):
+        with patch.object(sys, "platform", "win32"):
+            self.assertEqual(default_global_hotkey(), "Ctrl+Alt+W")
+        with patch.object(sys, "platform", "linux"):
+            self.assertEqual(default_global_hotkey(), "Ctrl+Alt+W")
+        with patch.object(sys, "platform", "darwin"):
+            self.assertEqual(default_global_hotkey(), "Ctrl+Cmd+W")
+
+        get_qapp()
+        with tempfile.TemporaryDirectory() as td:
+            with open(os.path.join(td, "portable.flag"), "w") as f:
+                f.write("1")
+            f1 = os.path.join(td, "alpha.docx")
+            f2 = os.path.join(td, "2026年第四季度超长项目汇报与工作总结终稿文档.docx")
+            f3 = os.path.join(td, "gamma.pdf")
+            for p in (f1, f2, f3):
+                with open(p, "w") as fh:
+                    fh.write("ok")
+
+            win = WorkspaceManagerWindow(td)
+            win.show()
+            QApplication.processEvents()
+            win.repo.save_file_list(win.repo.ws_path("WS_Undo"), [f1, f2, f3])
+            win.refresh_workspace_list()
+            for i in range(win.ws_list.count()):
+                if win.ws_list.item(i).data(Qt.UserRole) == "WS_Undo":
+                    win.ws_list.setCurrentRow(i)
+                    break
+
+            # Remove middle file f2, then undo via Ctrl+Z handler
+            win.ws_table.selectRow(1)
+            win.remove_selected_ws_files()
+            self.assertEqual([f.path for f in win.current_ws_files], [f1, f3])
+            win.undo_last_ws_action()
+            self.assertEqual([f.path for f in win.current_ws_files], [f1, f2, f3])
+
+            # History table auto-fits long filename when switched to page 1
+            win.all_recent_files = [FileEntry.from_path(f2)]
+            win.filtered_recent_files = list(win.all_recent_files)
+            win._populate_table(win.hist_table, win.filtered_recent_files)
+            win.switch_page(1)
+            QApplication.processEvents()
+            win._auto_fit_columns(win.hist_table)
+            self.assertGreater(win.hist_table.columnWidth(1), 220)
+            win.hide()
+            win._resize_save_timer.stop()
+            win.hotkey_mgr.unregister()
+            win.deleteLater()
+            QApplication.processEvents()
 
 
 if __name__ == "__main__":

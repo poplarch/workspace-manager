@@ -94,13 +94,17 @@ jobs:
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Build Windows single-file .exe
-        run: pyinstaller --noconfirm --onefile --windowed --name "WorkspaceManagerPro-${{ steps.ver.outputs.version }}-Windows-x64" --icon "assets\app_icon.png" --add-data "assets\app_icon.png;assets" main.py
+        run: pyinstaller --noconfirm --onefile --windowed --name "WorkspaceManagerPro" --icon "assets\app_icon.png" --add-data "assets\app_icon.png;assets" main.py
 
-      - name: Upload Windows EXE
+      - name: Package Windows ZIP
+        shell: pwsh
+        run: Compress-Archive -Path "dist\WorkspaceManagerPro.exe" -DestinationPath "dist\WorkspaceManagerPro-${{ steps.ver.outputs.version }}-Windows-x64.zip" -Force
+
+      - name: Upload Windows ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: WorkspaceManagerPro-Windows-exe
-          path: dist/WorkspaceManagerPro-${{ steps.ver.outputs.version }}-Windows-x64.exe
+          name: WorkspaceManagerPro-Windows-zip
+          path: dist/WorkspaceManagerPro-${{ steps.ver.outputs.version }}-Windows-x64.zip
 
   build-uos-deb:
     runs-on: ubuntu-latest

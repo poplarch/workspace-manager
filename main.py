@@ -47,7 +47,7 @@ from PyQt5.QtWidgets import (
     QStyleOptionButton,
 )
 
-from core import WorkspaceRepo, FileEntry, APP_VERSION, CHANGELOG_ENTRIES, resolve_effective_theme, _win_fs_path
+from core import WorkspaceRepo, FileEntry, APP_VERSION, CHANGELOG_ENTRIES, resolve_effective_theme, default_global_hotkey, _win_fs_path
 from styles import build_stylesheet, get_theme_tokens
 from hotkey_manager import GlobalHotkeyManager, check_hotkey_conflict
 from icons import make_icon
@@ -520,9 +520,9 @@ class EmptyDropZone(QFrame):
 class HotkeyRecorderEdit(QLineEdit):
     """Press-to-record hotkey input with live modifier preview and conflict callback."""
 
-    def __init__(self, initial_value: str = "Alt+W", on_changed=None, parent=None):
+    def __init__(self, initial_value: str = "", on_changed=None, parent=None):
         super().__init__(parent)
-        self.hotkey_value = initial_value or "禁用"
+        self.hotkey_value = initial_value or default_global_hotkey()
         self.on_changed = on_changed
         self.setReadOnly(True)
         self.setText(self.hotkey_value)
@@ -981,7 +981,7 @@ class SettingsDialog(QDialog):
         hk_row = QHBoxLayout()
         hk_row.setSpacing(6)
         self.hotkey_edit = HotkeyRecorderEdit(
-            str(repo.config.get("globalHotkey", "Alt+W")),
+            str(repo.config.get("globalHotkey", default_global_hotkey())),
             on_changed=self._on_hotkey_changed,
         )
         self.hotkey_edit.setFixedWidth(180)
@@ -1097,6 +1097,7 @@ class WorkspaceManagerWindow(QMainWindow):
         self.filtered_recent_files: List[FileEntry] = []
         self._force_quit: bool = False
         self._tray_notified: bool = False
+        self._ws_undo_stack: List[Tuple[str, List[str]]] = []
 
         self.setWindowTitle("工作区管理器 Pro")
         self.resize(int(self.repo.config["winW"]), int(self.repo.config["winH"]))
@@ -1535,9 +1536,11 @@ class WorkspaceManagerWindow(QMainWindow):
         if index == 0:
             self.btn_nav_ws.setChecked(True)
             self.btn_toggle_sidebar.setEnabled(True)
+            QTimer.singleShot(0, lambda: self._auto_fit_columns(self.ws_table))
         else:
             self.btn_nav_hist.setChecked(True)
             self.btn_toggle_sidebar.setEnabled(False)
+            QTimer.singleShot(0, lambda: self._auto_fit_columns(self.hist_table))
         self._update_window_title()
 
     def _update_window_title(self):
@@ -1592,9 +1595,11 @@ class WorkspaceManagerWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+Q"), self, self.quit_app)
         QShortcut(QKeySequence("Escape"), self, self.handle_escape_key)
         QShortcut(QKeySequence("Ctrl+V"), self.empty_zone, self.paste_files_to_workspace, context=Qt.WidgetWithChildrenShortcut)
+        QShortcut(QKeySequence("Ctrl+Z"), self.ws_table, self.undo_last_ws_action, context=Qt.WidgetWithChildrenShortcut)
+        QShortcut(QKeySequence("Ctrl+Z"), self.ws_list, self.undo_last_ws_action, context=Qt.WidgetWithChildrenShortcut)
 
     def _register_global_hotkey(self):
-        hk = str(self.repo.config.get("globalHotkey", "Alt+W"))
+        hk = str(self.repo.config.get("globalHotkey", default_global_hotkey()))
         ok, msg = self.hotkey_mgr.register(hk)
         self.statusBar().showMessage(msg)
 
@@ -1713,7 +1718,7 @@ class WorkspaceManagerWindow(QMainWindow):
 
     def refresh_tray_menu(self):
         menu = QMenu(self)
-        hk = str(self.repo.config.get("globalHotkey", "Alt+W")).strip()
+        hk = str(self.repo.config.get("globalHotkey", default_global_hotkey())).strip()
         hk_label = f" ({hk})" if hk and hk != "禁用" else ""
         menu.addAction(f"显示 / 隐藏主界面{hk_label}", self.toggle_main_window)
         menu.addSeparator()
@@ -1981,8 +1986,8 @@ class WorkspaceManagerWindow(QMainWindow):
         table.resizeColumnToContents(3)
 
         vp_w = table.viewport().width()
-        max_name_w = max(200, int(vp_w * 0.36)) if vp_w > 200 else 320
-        name_w = max(140, min(table.columnWidth(1) + 16, max_name_w))
+        max_name_w = max(260, int(vp_w * 0.45)) if vp_w > 200 else 420
+        name_w = max(160, min(table.columnWidth(1) + 20, max_name_w))
         size_w = max(76, table.columnWidth(2) + 16)
         time_w = max(155, table.columnWidth(3) + 16)
 
@@ -2189,11 +2194,49 @@ class WorkspaceManagerWindow(QMainWindow):
         rows = sorted({idx.row() for idx in self.ws_table.selectionModel().selectedRows()}, reverse=True)
         if not rows:
             return
+        if self.current_ws_name:
+            self._ws_undo_stack.append((self.current_ws_name, [f.path for f in self.current_ws_files]))
+            if len(self._ws_undo_stack) > 20:
+                self._ws_undo_stack.pop(0)
         to_remove = {self.ws_table.item(r, 4).text() for r in rows}
         self.current_ws_files = [f for f in self.current_ws_files if f.path not in to_remove]
         self._refresh_ws_view()
         self.save_current_ws()
-        self.statusBar().showMessage(f"已从列表移除 {len(rows)} 项")
+        self.statusBar().showMessage(f"已从列表移除 {len(rows)} 项（按 {pb.fmt_shortcut('Ctrl+Z')} 可撤销）")
+
+    def undo_last_ws_action(self):
+        if self.pages.currentIndex() != 0:
+            return
+        if self.ws_filter_edit.hasFocus() or self.ws_name_edit.hasFocus() or self.search_edit.hasFocus():
+            return
+        if not self._ws_undo_stack:
+            self.statusBar().showMessage("没有可撤销的移除操作")
+            return
+        ws_name, prev_paths = self._ws_undo_stack.pop()
+        if ws_name != self.current_ws_name:
+            self.repo.save_file_list(self.repo.ws_path(ws_name), prev_paths)
+            self.refresh_workspace_list()
+            for i in range(self.ws_list.count()):
+                if self.ws_list.item(i).data(Qt.UserRole) == ws_name:
+                    self.ws_list.setCurrentRow(i)
+                    break
+            self.statusBar().showMessage(f"已撤销删除并恢复工作区 [{ws_name}] 的列表")
+            return
+        cur_set = {f.path for f in self.current_ws_files}
+        self.current_ws_files = [FileEntry.from_path(p) for p in prev_paths]
+        if self.ws_filter_edit.text().strip():
+            self.ws_filter_edit.clear()
+        self._refresh_ws_view()
+        restored_rows = [
+            r for r in range(self.ws_table.rowCount())
+            if self.ws_table.item(r, 4).text() not in cur_set
+        ]
+        if restored_rows:
+            self._select_table_rows(self.ws_table, restored_rows)
+            self.ws_table.scrollToItem(self.ws_table.item(restored_rows[0], 1), QAbstractItemView.PositionAtCenter)
+        self.ws_table.setFocus()
+        self.save_current_ws()
+        self.statusBar().showMessage(f"已撤销删除，恢复 {len(restored_rows)} 个条目")
 
     def find_other_workspaces_containing(self, paths: List[str]) -> List[str]:
         """Return names of other workspaces that also reference any path in paths."""
@@ -2911,7 +2954,7 @@ class WorkspaceManagerWindow(QMainWindow):
             f"QTextBrowser {{ background: {t['bg_card']}; border: 1px solid {t['border_light']}; border-radius: 8px; padding: 12px; color: {t['text']}; }}"
         )
         f = pb.fmt_shortcut
-        hk = str(self.repo.config.get("globalHotkey", "Alt+W"))
+        hk = str(self.repo.config.get("globalHotkey", default_global_hotkey()))
         reveal_desc = pb.get_reveal_action_label()
         if pb.is_macos():
             hist_source = "自动通过系统 Spotlight 扫描近期文档（过滤构建目录），支持全拼、首字母及空格多词过滤。"
@@ -2982,6 +3025,7 @@ class WorkspaceManagerWindow(QMainWindow):
             {row(f("Return"), "启动选中工作区或文件")}
             {row(f("Ctrl+Return"), reveal_desc)}
             {row(f("Delete"), "从工作区移除记录（不删原文件）")}
+            {row(f("Ctrl+Z"), "撤销最近一次从工作区移除的文件")}
           </table>
 
           <h4 style='margin:12px 0 4px 0; color:{t['accent_text']};'>4. 会话恢复与剪贴板</h4>
@@ -3117,7 +3161,7 @@ class WorkspaceManagerWindow(QMainWindow):
     def _show_tray_background_notice(self):
         if self._force_quit or self._tray_notified or not self.tray.isVisible() or QApplication.closingDown() or self.isVisible():
             return
-        hk = str(self.repo.config.get("globalHotkey", "Alt+W"))
+        hk = str(self.repo.config.get("globalHotkey", default_global_hotkey()))
         hint = f"按 {hk} 或双击托盘图标可随时唤醒" if hk and hk != "禁用" else "双击托盘图标可随时唤醒"
         self.tray.showMessage("工作区管理器 Pro 已后台常驻", hint, QSystemTrayIcon.Information, 2500)
         self._tray_notified = True

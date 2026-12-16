@@ -105,7 +105,7 @@ def is_linux() -> bool:
 
 def get_os_display_name() -> str:
     if is_macos():
-        return "macOS"
+        return "MacOS"
     if is_windows():
         return "Windows"
     return "统信 UOS / Linux"

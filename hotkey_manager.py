@@ -74,13 +74,13 @@ def check_hotkey_conflict(hotkey_str: str) -> Tuple[str, str]:
 
     if sys.platform == "darwin":
         os_conflicts = {
-            "cmd+space": "与 macOS 聚焦搜索 (Spotlight) 冲突",
-            "cmd+q": "与 macOS 系统退出应用快捷键冲突",
-            "cmd+w": "与 macOS 关闭窗口快捷键冲突",
-            "cmd+h": "与 macOS 隐藏窗口快捷键冲突",
-            "cmd+m": "与 macOS 最小化快捷键冲突",
-            "cmd+tab": "与 macOS 切换应用快捷键冲突",
-            "ctrl+space": "可能与 macOS 输入法切换快捷键冲突",
+            "cmd+space": "与 MacOS 聚焦搜索 (Spotlight) 冲突",
+            "cmd+q": "与 MacOS 系统退出应用快捷键冲突",
+            "cmd+w": "与 MacOS 关闭窗口快捷键冲突",
+            "cmd+h": "与 MacOS 隐藏窗口快捷键冲突",
+            "cmd+m": "与 MacOS 最小化快捷键冲突",
+            "cmd+tab": "与 MacOS 切换应用快捷键冲突",
+            "ctrl+space": "可能与 MacOS 输入法切换快捷键冲突",
         }
     elif sys.platform == "win32":
         os_conflicts = {
