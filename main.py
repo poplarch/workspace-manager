@@ -283,6 +283,7 @@ class WorkspaceManagerWindow(QMainWindow):
             on_drop_to_ws=self.handle_drop_to_workspace,
             on_enter_key=self.launch_selected_workspaces,
             on_paste_files=self.paste_files_to_workspace,
+            on_reorder_ws=self.on_reorder_workspaces,
         )
         self.ws_list.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.ws_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -1029,6 +1030,7 @@ class WorkspaceManagerWindow(QMainWindow):
             QMessageBox.warning(self, "提示", f"工作区 [{name}] 已存在。")
             return
         self.repo.save_file_list(self.repo.ws_path(name), [])
+        self.repo.prepend_workspace_order(name)
         self.ws_name_edit.clear()
         self.current_ws_name = name
         self.refresh_workspace_list()
@@ -1084,6 +1086,7 @@ class WorkspaceManagerWindow(QMainWindow):
             return
         os.rename(self.repo.ws_path(self.current_ws_name), self.repo.ws_path(new_name))
         self.repo.rename_pinned(self.current_ws_name, new_name)
+        self.repo.rename_workspace_order(self.current_ws_name, new_name)
         self.current_ws_name = new_name
         self.refresh_workspace_list()
         self.on_ws_selected()
@@ -1102,6 +1105,7 @@ class WorkspaceManagerWindow(QMainWindow):
             return
         paths = self.repo.load_file_list(self.repo.ws_path(self.current_ws_name))
         self.repo.save_file_list(self.repo.ws_path(new_name), paths)
+        self.repo.prepend_workspace_order(new_name)
         self.current_ws_name = new_name
         self.refresh_workspace_list()
         self.on_ws_selected()
@@ -1137,10 +1141,21 @@ class WorkspaceManagerWindow(QMainWindow):
             if os.path.exists(p):
                 os.remove(p)
             self.repo.remove_pinned(n)
+            self.repo.remove_workspace_order(n)
         self.current_ws_name = ""
         self.current_ws_files = []
         self._refresh_ws_view()
         self.refresh_workspace_list()
+
+    def on_reorder_workspaces(self, ordered_names: List[str]):
+        self.repo.set_workspace_order(ordered_names)
+        self.refresh_workspace_list()
+        self.statusBar().showMessage("已更新工作区排列顺序")
+
+    def sort_workspaces_by_recent(self):
+        self.repo.sort_workspaces_by_mtime()
+        self.refresh_workspace_list()
+        self.statusBar().showMessage("已按最近修改时间重新排列工作区")
 
     def save_current_ws(self):
         if not self.current_ws_name:
@@ -1884,6 +1899,7 @@ class WorkspaceManagerWindow(QMainWindow):
             return
         paths = self.repo.load_file_list(src)
         self.repo.save_file_list(self.repo.ws_path(name), paths)
+        self.repo.prepend_workspace_order(name)
         self.current_ws_name = name
         self.refresh_workspace_list()
         self.on_ws_selected()
@@ -1906,6 +1922,7 @@ class WorkspaceManagerWindow(QMainWindow):
         if item is None:
             menu.addAction(make_icon("plus", ic), "新建工作区", lambda: self.ws_name_edit.setFocus())
             menu.addAction(make_icon("import", ic), "导入工作区...", self.import_workspace)
+            menu.addAction(make_icon("sort", ic), "按最近修改排序", self.sort_workspaces_by_recent)
             menu.addSeparator()
             menu.addAction(make_icon("folder", ic), "打开工作区数据目录", lambda: pb.open_file(self.repo.session_dir))
             menu.exec_(self.ws_list.viewport().mapToGlobal(pos))
@@ -1919,6 +1936,7 @@ class WorkspaceManagerWindow(QMainWindow):
         menu.addAction(make_icon("pin", ic), "取消置顶" if is_pinned else "置顶工作区", self.toggle_pin_current_workspace)
         menu.addAction(make_icon("edit", ic), f"重命名 ({pb.fmt_shortcut('F2')})", self.rename_current_workspace)
         menu.addAction(make_icon("copy", ic), "复制工作区", self.duplicate_current_workspace)
+        menu.addAction(make_icon("sort", ic), "按最近修改排序", self.sort_workspaces_by_recent)
         menu.addSeparator()
         menu.addAction(make_icon("export", ic), "导出工作区...", self.export_current_workspace)
         menu.addAction(make_icon("import", ic), "导入工作区...", self.import_workspace)
@@ -2025,6 +2043,7 @@ class WorkspaceManagerWindow(QMainWindow):
             return
 
         self.repo.save_file_list(self.repo.ws_path(name), paths)
+        self.repo.prepend_workspace_order(name)
         self.current_ws_name = name
         self.refresh_workspace_list()
         self.on_ws_selected()

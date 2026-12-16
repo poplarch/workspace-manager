@@ -50,6 +50,7 @@ class NumericTableItem(QTableWidgetItem):
 
 
 _MIME_WS_ROWS = "application/x-ws-internal-rows"
+_MIME_WS_ITEM = "application/x-ws-sidebar-item"
 
 
 def _is_copy_drag(modifiers) -> bool:
@@ -395,20 +396,34 @@ class WorkspaceItemDelegate(QStyledItemDelegate):
             painter.setPen(QPen(QColor(t["border_light"]), 1))
             painter.drawLine(option.rect.left() + 4, div_y, option.rect.right() - 4, div_y)
 
+        # Drag-reorder insertion indicator line
+        parent_list = self.parent()
+        drop_idx = getattr(parent_list, "_drop_insert_idx", -1) if parent_list is not None else -1
+        if drop_idx == index.row():
+            line_y = option.rect.top() + 1
+            painter.setPen(QPen(QColor(t["accent"]), 2))
+            painter.drawLine(option.rect.left() + 6, line_y, option.rect.right() - 6, line_y)
+        elif parent_list is not None and drop_idx == parent_list.count() and index.row() == parent_list.count() - 1:
+            line_y = option.rect.bottom() - 1
+            painter.setPen(QPen(QColor(t["accent"]), 2))
+            painter.drawLine(option.rect.left() + 6, line_y, option.rect.right() - 6, line_y)
+
         painter.restore()
 
 
 class WorkspaceListWidget(QListWidget):
-    """Left sidebar workspace list accepting files dragged from ws_table or external Finder/Explorer."""
+    """Left sidebar workspace list accepting internal drag-reorder and files dragged from ws_table/Finder/Explorer."""
 
-    def __init__(self, on_drop_to_ws=None, on_enter_key=None, on_paste_files=None, parent=None):
+    def __init__(self, on_drop_to_ws=None, on_enter_key=None, on_paste_files=None, on_reorder_ws=None, parent=None):
         super().__init__(parent)
         self.on_drop_to_ws = on_drop_to_ws
         self.on_enter_key = on_enter_key
         self.on_paste_files = on_paste_files
+        self.on_reorder_ws = on_reorder_ws
         self._hover_row = -1
         self._hover_mode = ""
         self._hover_count = 0
+        self._drop_insert_idx = -1
         self._delegate = WorkspaceItemDelegate(self)
         self.setItemDelegate(self._delegate)
         self.setStyleSheet(
@@ -417,7 +432,10 @@ class WorkspaceListWidget(QListWidget):
             "QListWidget::item:hover, QListWidget::item:selected, QListWidget::item:selected:!active { background: transparent; }"
         )
         self.setMouseTracking(True)
+        self.setDragEnabled(True)
         self.setAcceptDrops(True)
+        self.setDragDropMode(QAbstractItemView.DragDrop)
+        self.setDefaultDropAction(Qt.MoveAction)
         self.setDropIndicatorShown(False)
 
     def set_theme(self, theme: str):
@@ -439,15 +457,61 @@ class WorkspaceListWidget(QListWidget):
                 return
         super().keyPressEvent(event)
 
+    def _calc_ws_insert_idx(self, pos, src_pinned: bool) -> int:
+        total = self.count()
+        pinned_count = sum(1 for i in range(total) if bool(self.item(i).data(Qt.UserRole + 1)))
+        g_start, g_end = (0, pinned_count) if src_pinned else (pinned_count, total)
+        item = self.itemAt(pos)
+        if item is None:
+            raw = g_end
+        else:
+            r = self.row(item)
+            rect = self.visualItemRect(item)
+            raw = r if pos.y() < rect.center().y() else r + 1
+        return max(g_start, min(g_end, raw))
+
+    def startDrag(self, supportedActions):
+        item = self.currentItem()
+        if item is None:
+            sel = self.selectedItems()
+            item = sel[0] if sel else None
+        if item is None:
+            return
+        mime = QMimeData()
+        payload = json.dumps({
+            "name": item.data(Qt.UserRole),
+            "row": self.row(item),
+            "pinned": bool(item.data(Qt.UserRole + 1)),
+        }).encode("utf-8")
+        mime.setData(_MIME_WS_ITEM, payload)
+        drag = QDrag(self)
+        drag.setMimeData(mime)
+        drag.exec_(Qt.MoveAction)
+
     def dragEnterEvent(self, event):
         mime = event.mimeData()
-        if mime.hasFormat(_MIME_WS_ROWS) or mime.hasUrls():
+        if mime.hasFormat(_MIME_WS_ITEM) or mime.hasFormat(_MIME_WS_ROWS) or mime.hasUrls():
             event.acceptProposedAction()
         else:
             super().dragEnterEvent(event)
 
     def dragMoveEvent(self, event):
         mime = event.mimeData()
+        if mime.hasFormat(_MIME_WS_ITEM):
+            try:
+                data = json.loads(bytes(mime.data(_MIME_WS_ITEM)).decode("utf-8"))
+                src_pinned = bool(data.get("pinned", False))
+            except Exception:
+                src_pinned = False
+            self._hover_row = -1
+            self._hover_mode = ""
+            self._hover_count = 0
+            self._drop_insert_idx = self._calc_ws_insert_idx(event.pos(), src_pinned)
+            self.viewport().update()
+            event.setDropAction(Qt.MoveAction)
+            event.accept()
+            return
+        self._drop_insert_idx = -1
         item = self.itemAt(event.pos())
         if item and mime.hasFormat(_MIME_WS_ROWS):
             self._hover_row = self.row(item)
@@ -481,14 +545,47 @@ class WorkspaceListWidget(QListWidget):
         self._hover_row = -1
         self._hover_mode = ""
         self._hover_count = 0
+        self._drop_insert_idx = -1
         self.viewport().update()
         super().dragLeaveEvent(event)
 
     def dropEvent(self, event):
+        mime = event.mimeData()
+        if mime.hasFormat(_MIME_WS_ITEM):
+            self._hover_row = -1
+            self._hover_mode = ""
+            self._hover_count = 0
+            self._drop_insert_idx = -1
+            self.viewport().update()
+            try:
+                data = json.loads(bytes(mime.data(_MIME_WS_ITEM)).decode("utf-8"))
+                src_name = data.get("name", "")
+                src_row = int(data.get("row", -1))
+                src_pinned = bool(data.get("pinned", False))
+            except Exception:
+                event.ignore()
+                return
+            total = self.count()
+            if not src_name or not (0 <= src_row < total):
+                event.ignore()
+                return
+            insert_idx = self._calc_ws_insert_idx(event.pos(), src_pinned)
+            names = [self.item(i).data(Qt.UserRole) for i in range(total)]
+            names.pop(src_row)
+            dst = insert_idx - 1 if insert_idx > src_row else insert_idx
+            dst = max(0, min(len(names), dst))
+            names.insert(dst, src_name)
+            if self.on_reorder_ws:
+                self.on_reorder_ws(names)
+            event.setDropAction(Qt.MoveAction)
+            event.accept()
+            return
+
         item = self.itemAt(event.pos())
         self._hover_row = -1
         self._hover_mode = ""
         self._hover_count = 0
+        self._drop_insert_idx = -1
         self.viewport().update()
         if not item or not self.on_drop_to_ws:
             event.ignore()

@@ -311,6 +311,7 @@ class WorkspaceRepo:
             "winH": 740,
             "sidebarWidth": 250,
             "pinnedWorkspaces": [],
+            "workspaceOrder": [],
             "globalHotkey": default_global_hotkey(),
             "hideAfterLaunch": False,
             "minimizeOnClose": True,
@@ -347,6 +348,8 @@ class WorkspaceRepo:
                 self.config["lastWorkspace"] = cp["State"].get("LastWorkspace", "")
                 pinned_raw = cp["State"].get("PinnedWorkspaces", "")
                 self.config["pinnedWorkspaces"] = [x for x in pinned_raw.split("|") if x]
+                order_raw = cp["State"].get("WorkspaceOrder", "")
+                self.config["workspaceOrder"] = [x for x in order_raw.split("|") if x]
             if cp.has_section("UI"):
                 self.config["winW"] = cp["UI"].getint("w", 1180)
                 self.config["winH"] = cp["UI"].getint("h", 740)
@@ -375,6 +378,7 @@ class WorkspaceRepo:
         cp["State"] = {
             "LastWorkspace": str(self.config["lastWorkspace"]),
             "PinnedWorkspaces": "|".join(self.config.get("pinnedWorkspaces", [])),
+            "WorkspaceOrder": "|".join(self.config.get("workspaceOrder", [])),
         }
         cp["UI"] = {
             "w": str(self.config["winW"]),
@@ -413,9 +417,62 @@ class WorkspaceRepo:
             self.config["pinnedWorkspaces"] = pinned
             self.save_config()
 
-    def list_workspaces(self) -> List[Tuple[str, float, bool]]:
-        """Return [(name, mtime, is_pinned)] with pinned first (sorted by mtime desc), then normal (mtime desc)."""
+    def set_workspace_order(self, names: List[str]) -> None:
+        seen = set()
+        cleaned = []
+        for n in names:
+            if n and n not in seen:
+                seen.add(n)
+                cleaned.append(n)
+        self.config["workspaceOrder"] = cleaned
+        self.save_config()
+
+    def prepend_workspace_order(self, name: str) -> None:
+        if not name:
+            return
+        order = [x for x in self.config.get("workspaceOrder", []) if x != name]
+        order.insert(0, name)
+        self.config["workspaceOrder"] = order
+        self.save_config()
+
+    def rename_workspace_order(self, old_name: str, new_name: str) -> None:
+        order = list(self.config.get("workspaceOrder", []))
+        if old_name in order:
+            order = [new_name if x == old_name else x for x in order]
+            self.config["workspaceOrder"] = order
+            self.save_config()
+
+    def remove_workspace_order(self, name: str) -> None:
+        order = list(self.config.get("workspaceOrder", []))
+        if name in order:
+            order.remove(name)
+            self.config["workspaceOrder"] = order
+            self.save_config()
+
+    def sort_workspaces_by_mtime(self) -> List[str]:
+        """Sort all workspaces by mtime desc (pinned first) and persist as workspaceOrder."""
         pinned_set = set(self.config.get("pinnedWorkspaces", []))
+        pinned_items = []
+        normal_items = []
+        for fn in os.listdir(self.session_dir):
+            if fn.endswith(".txt") and fn != "AutoSave.txt":
+                name = fn[:-4]
+                mtime = os.path.getmtime(os.path.join(self.session_dir, fn))
+                if name in pinned_set:
+                    pinned_items.append((name, mtime))
+                else:
+                    normal_items.append((name, mtime))
+        pinned_items.sort(key=lambda x: x[1], reverse=True)
+        normal_items.sort(key=lambda x: x[1], reverse=True)
+        ordered = [n for n, _ in pinned_items] + [n for n, _ in normal_items]
+        self.set_workspace_order(ordered)
+        return ordered
+
+    def list_workspaces(self) -> List[Tuple[str, float, bool]]:
+        """Return [(name, mtime, is_pinned)] with pinned first, preserving custom workspaceOrder (new items first by mtime)."""
+        pinned_set = set(self.config.get("pinnedWorkspaces", []))
+        order = list(self.config.get("workspaceOrder", []))
+        order_idx = {n: i for i, n in enumerate(order)}
         pinned_items = []
         normal_items = []
         for fn in os.listdir(self.session_dir):
@@ -427,8 +484,15 @@ class WorkspaceRepo:
                     pinned_items.append((name, mtime, True))
                 else:
                     normal_items.append((name, mtime, False))
-        pinned_items.sort(key=lambda x: x[1], reverse=True)
-        normal_items.sort(key=lambda x: x[1], reverse=True)
+
+        def _sort_key(item):
+            name, mtime, _ = item
+            if name in order_idx:
+                return (1, order_idx[name], 0.0)
+            return (0, 0, -mtime)
+
+        pinned_items.sort(key=_sort_key)
+        normal_items.sort(key=_sort_key)
         return pinned_items + normal_items
 
     def ws_path(self, name: str) -> str:

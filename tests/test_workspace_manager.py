@@ -816,6 +816,34 @@ class TestAdditionalFlows(unittest.TestCase):
         for name in ("settings", "help", "play", "pin", "edit", "copy", "folder", "locate", "export", "import", "plus", "move", "open", "clear", "remove", "trash"):
             self.assertFalse(make_icon(name, "#DFE1E5", 16).isNull())
 
+    def test_workspace_custom_order_persistence_and_drag_reorder(self):
+        get_qapp()
+        with tempfile.TemporaryDirectory() as td:
+            with open(os.path.join(td, "portable.flag"), "w") as f:
+                f.write("1")
+            repo = WorkspaceRepo(td)
+            for ws in ("WS1", "WS2", "WS3"):
+                repo.save_file_list(repo.ws_path(ws), [])
+            repo.set_workspace_order(["WS2", "WS3", "WS1"])
+
+            # Modifying WS1's file list later must NOT disturb custom workspaceOrder
+            repo.save_file_list(repo.ws_path("WS1"), [os.path.join(td, "a.txt")])
+            os.utime(repo.ws_path("WS1"), (9999999999, 9999999999))
+            reloaded = WorkspaceRepo(td)
+            self.assertEqual([n for n, _, _ in reloaded.list_workspaces()], ["WS2", "WS3", "WS1"])
+
+            # Prepending a new workspace places it first
+            reloaded.save_file_list(reloaded.ws_path("WS4"), [])
+            reloaded.prepend_workspace_order("WS4")
+            self.assertEqual([n for n, _, _ in reloaded.list_workspaces()], ["WS4", "WS2", "WS3", "WS1"])
+
+            # Sidebar drag-reorder updates persisted order
+            win = WorkspaceManagerWindow(td)
+            win.on_reorder_workspaces(["WS1", "WS4", "WS3", "WS2"])
+            self.assertEqual([win.ws_list.item(i).data(Qt.UserRole) for i in range(win.ws_list.count())], ["WS1", "WS4", "WS3", "WS2"])
+            self.assertEqual(win.repo.config["workspaceOrder"], ["WS1", "WS4", "WS3", "WS2"])
+            _cleanup_window(win)
+
     def test_missing_repair_start_dir_fallback_and_no_auto_open(self):
         get_qapp()
         with tempfile.TemporaryDirectory() as td:

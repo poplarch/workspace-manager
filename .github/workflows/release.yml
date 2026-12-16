@@ -134,7 +134,7 @@ jobs:
         run: |
           docker run --rm -v "${{ github.workspace }}:/work" -w /work quay.io/pypa/manylinux_2_28_x86_64 bash -c '
             dnf install -y python3.11 python3.11-devel &&
-            python3.11 -m venv /tmp/venv &&
+            /usr/bin/python3.11 -m venv /tmp/venv &&
             /tmp/venv/bin/pip install --no-cache-dir -r requirements.txt pyinstaller &&
             /tmp/venv/bin/pyinstaller --noconfirm --onedir --windowed \
               --name "workspace-manager-pro" \
