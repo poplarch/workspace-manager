@@ -758,12 +758,32 @@ class NumericStepper(QFrame):
         self.spin.setValue(int(val))
 
 
+def _center_dialog_on_parent(dlg: QDialog, parent: QWidget = None):
+    """Center a dialog on its visible parent window (or active screen), clamped to screen bounds."""
+    if parent is not None and parent.isVisible():
+        target = parent.frameGeometry()
+        screen = QApplication.screenAt(target.center()) or QApplication.primaryScreen()
+    else:
+        screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
+        target = screen.availableGeometry()
+    avail = screen.availableGeometry()
+    w = max(dlg.width(), dlg.sizeHint().width())
+    h = max(dlg.height(), dlg.sizeHint().height())
+    x = target.center().x() - w // 2
+    y = target.center().y() - h // 2
+    x = max(avail.left(), min(x, avail.right() - w))
+    y = max(avail.top(), min(y, avail.bottom() - h))
+    dlg.move(x, y)
+
+
 class SettingsDialog(QDialog):
     def __init__(self, repo: WorkspaceRepo, main_script_path: str, parent=None):
         super().__init__(parent)
         self.repo = repo
         self.main_script_path = main_script_path
+        self._centered_once = False
         self.setWindowTitle("设置选项")
+        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setFixedSize(700, 460)
 
         root = QVBoxLayout(self)
@@ -1058,6 +1078,12 @@ class SettingsDialog(QDialog):
         want_auto = self.chk_autostart.isChecked()
         if want_auto != pb.is_in_autostart():
             pb.toggle_autostart(self.main_script_path)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._centered_once:
+            self._centered_once = True
+            _center_dialog_on_parent(self, self.parentWidget())
 
 
 class WorkspaceManagerWindow(QMainWindow):
@@ -2874,6 +2900,7 @@ class WorkspaceManagerWindow(QMainWindow):
     def show_help_dialog(self):
         dlg = QDialog(self)
         dlg.setWindowTitle("使用帮助")
+        dlg.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         dlg.resize(600, 580)
         layout = QVBoxLayout(dlg)
         layout.setContentsMargins(16, 16, 16, 16)
@@ -2994,11 +3021,13 @@ class WorkspaceManagerWindow(QMainWindow):
         footer.addWidget(btn_changelog)
         footer.addWidget(btn_close)
         layout.addLayout(footer)
+        _center_dialog_on_parent(dlg, self)
         dlg.exec_()
 
     def show_changelog_dialog(self, parent=None):
         dlg = QDialog(parent or self)
         dlg.setWindowTitle("更新日志 (Changelog)")
+        dlg.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         dlg.resize(560, 440)
         layout = QVBoxLayout(dlg)
         layout.setContentsMargins(16, 16, 16, 16)
@@ -3031,6 +3060,7 @@ class WorkspaceManagerWindow(QMainWindow):
         btn_ok.clicked.connect(dlg.accept)
         btn_row.addWidget(btn_ok)
         layout.addLayout(btn_row)
+        _center_dialog_on_parent(dlg, parent or self)
         dlg.exec_()
 
     def _save_window_size(self):
