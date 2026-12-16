@@ -3015,6 +3015,8 @@ class WorkspaceManagerWindow(QMainWindow):
         dlg.exec_()
 
     def _save_window_size(self):
+        if not os.path.isdir(os.path.dirname(self.repo.ini_file)):
+            return
         if not self.isMinimized() and self.width() >= 400 and self.height() >= 300:
             self.repo.config["winW"] = self.width()
             self.repo.config["winH"] = self.height()

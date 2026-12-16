@@ -445,7 +445,9 @@ class TestUIAndInteractions(unittest.TestCase):
             self.assertEqual(win.repo.config["winH"], 860)
             self.assertGreaterEqual(win.repo.config["sidebarWidth"], 300)
             win.hide()
+            win._resize_save_timer.stop()
             win.hotkey_mgr.unregister()
+            win.deleteLater()
 
             # New window instance restores saved sidebarWidth
             win2 = WorkspaceManagerWindow(td)
@@ -454,7 +456,10 @@ class TestUIAndInteractions(unittest.TestCase):
             self.assertGreaterEqual(win2.repo.config["sidebarWidth"], 300)
             self.assertAlmostEqual(win2.splitter.sizes()[0], win2.repo.config["sidebarWidth"], delta=12)
             win2.hide()
+            win2._resize_save_timer.stop()
             win2.hotkey_mgr.unregister()
+            win2.deleteLater()
+            QApplication.processEvents()
 
     def test_version_and_changelog_entries(self):
         self.assertEqual(APP_VERSION, "1.0.0")
