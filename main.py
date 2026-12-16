@@ -2021,6 +2021,15 @@ class WorkspaceManagerWindow(QMainWindow):
         self.rename_current_workspace()
 
     def eventFilter(self, obj, event):
+        if (
+            pb.is_macos()
+            and obj is QApplication.instance()
+            and event.type() == QEvent.ApplicationActivate
+            and not self.isVisible()
+            and not self._force_quit
+            and time.monotonic() >= getattr(self, "_suppress_reopen_until", 0.0)
+        ):
+            QTimer.singleShot(0, self._bring_to_front)
         if event.type() == QEvent.KeyPress and self.isActiveWindow():
             clean_mods = event.modifiers() & ~Qt.KeypadModifier
             key = event.key()
@@ -3141,6 +3150,7 @@ class WorkspaceManagerWindow(QMainWindow):
                 pass
 
     def _hide_to_background(self):
+        self._suppress_reopen_until = time.monotonic() + 0.4
         self._save_window_size()
         self.hide()
         if pb.is_macos() and QApplication.platformName() != "offscreen":
