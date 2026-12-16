@@ -23,6 +23,7 @@ from core import (
     resolve_data_dir,
     resolve_effective_theme,
     default_global_hotkey,
+    configure_logging,
     _clean_imported_path,
     _win_fs_path,
 )
@@ -845,6 +846,69 @@ class TestAdditionalFlows(unittest.TestCase):
             win.hotkey_mgr.unregister()
             win.deleteLater()
             QApplication.processEvents()
+
+    def test_logging_levels_and_modular_ui_imports(self):
+        from ui.widgets import (
+            DropFileTable,
+            WorkspaceListWidget,
+            FilterLineEdit,
+            NumericStepper,
+            CleanComboBox,
+            CleanCheckBox,
+            HotkeyRecorderEdit,
+        )
+        from ui.dialogs import SettingsDialog, show_help_dialog, show_changelog_dialog
+        self.assertTrue(all([
+            DropFileTable, WorkspaceListWidget, FilterLineEdit,
+            NumericStepper, CleanComboBox, CleanCheckBox, HotkeyRecorderEdit,
+            SettingsDialog, show_help_dialog, show_changelog_dialog,
+        ]))
+
+        with tempfile.TemporaryDirectory() as td:
+            log_path = os.path.join(td, "workspace_manager.log")
+            # Default silent creates no log file
+            lg = configure_logging(td, "silent")
+            lg.error("should_not_appear")
+            self.assertFalse(os.path.exists(log_path))
+
+            # Error level logs only errors
+            lg = configure_logging(td, "error")
+            lg.info("info_msg")
+            lg.error("err_msg")
+            for h in lg.handlers:
+                h.flush()
+            with open(log_path, "r", encoding="utf-8") as f:
+                txt = f.read()
+            self.assertNotIn("info_msg", txt)
+            self.assertIn("err_msg", txt)
+
+            # Debug level logs debug, info, and error
+            lg = configure_logging(td, "debug")
+            lg.debug("dbg_msg")
+            for h in lg.handlers:
+                h.flush()
+            with open(log_path, "r", encoding="utf-8") as f:
+                txt2 = f.read()
+            self.assertIn("dbg_msg", txt2)
+
+            # Reset to silent before TempDir cleanup so Windows file locks release
+            configure_logging(td, "silent")
+
+            # SettingsDialog persists logLevel
+            get_qapp()
+            with open(os.path.join(td, "portable.flag"), "w") as f:
+                f.write("1")
+            repo = WorkspaceRepo(td)
+            self.assertEqual(repo.config["logLevel"], "silent")
+            dlg = SettingsDialog(repo, os.path.join(td, "main.py"))
+            self.assertEqual(dlg.combo_log.currentData(), "silent")
+            idx = dlg.combo_log.findData("debug")
+            self.assertGreaterEqual(idx, 0)
+            dlg.combo_log.setCurrentIndex(idx)
+            dlg.apply()
+            dlg.close()
+            repo2 = WorkspaceRepo(td)
+            self.assertEqual(repo2.config["logLevel"], "debug")
 
 
 if __name__ == "__main__":

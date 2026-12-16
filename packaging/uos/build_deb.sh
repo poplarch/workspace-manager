@@ -29,7 +29,9 @@ if [ -d "$FROZEN_DIR" ] && [ -x "$FROZEN_DIR/$PKG_NAME" ]; then
 else
     # Lightweight source package fallback
     mkdir -p "$BUILD_DIR/opt/$PKG_NAME/assets"
+    mkdir -p "$BUILD_DIR/opt/$PKG_NAME/ui"
     cp "$ROOT_DIR/main.py" "$ROOT_DIR/core.py" "$ROOT_DIR/platform_bridge.py" "$ROOT_DIR/styles.py" "$ROOT_DIR/hotkey_manager.py" "$ROOT_DIR/icons.py" "$BUILD_DIR/opt/$PKG_NAME/"
+    cp "$ROOT_DIR"/ui/*.py "$BUILD_DIR/opt/$PKG_NAME/ui/"
     if [ -f "$ROOT_DIR/assets/app_icon.png" ]; then
         cp "$ROOT_DIR/assets/app_icon.png" "$BUILD_DIR/opt/$PKG_NAME/assets/"
     fi

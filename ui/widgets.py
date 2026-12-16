@@ -1,0 +1,736 @@
+import os
+import json
+from typing import List, Dict
+
+from PyQt5.QtCore import Qt, QUrl, QTimer, QMimeData, QRectF, QPointF, QPoint, QModelIndex, pyqtSignal
+from PyQt5.QtGui import QKeySequence, QColor, QPainter, QPen, QBrush, QDrag, QFont
+from PyQt5.QtWidgets import (
+    QApplication,
+    QWidget,
+    QVBoxLayout,
+    QHBoxLayout,
+    QTableWidget,
+    QTableWidgetItem,
+    QListWidget,
+    QAbstractItemView,
+    QPushButton,
+    QLineEdit,
+    QLabel,
+    QMenu,
+    QFrame,
+    QStyle,
+    QStyleOptionButton,
+    QCheckBox,
+    QSpinBox,
+    QAbstractSpinBox,
+)
+
+from core import default_global_hotkey
+from styles import get_theme_tokens
+import platform_bridge as pb
+
+
+class NumericTableItem(QTableWidgetItem):
+    """Custom QTableWidgetItem allowing numeric/custom sort keys."""
+
+    def __init__(self, text: str, sort_val=None):
+        super().__init__(text)
+        self.sort_val = sort_val if sort_val is not None else text
+
+    def __lt__(self, other):
+        if isinstance(other, NumericTableItem):
+            try:
+                return self.sort_val < other.sort_val
+            except TypeError:
+                return str(self.sort_val) < str(other.sort_val)
+        return super().__lt__(other)
+
+
+_MIME_WS_ROWS = "application/x-ws-internal-rows"
+
+
+def _is_copy_drag(modifiers) -> bool:
+    """Return True if the user is holding the platform copy modifier (Option on macOS, Ctrl elsewhere)."""
+    if pb.is_macos():
+        return bool(modifiers & Qt.AltModifier)
+    return bool(modifiers & Qt.ControlModifier)
+
+
+class FilterLineEdit(QLineEdit):
+    """Search/filter input supporting Down-arrow to table, Enter to open, and Esc to clear."""
+
+    def __init__(self, on_down=None, on_enter=None, on_escape=None, parent=None):
+        super().__init__(parent)
+        self.on_down = on_down
+        self.on_enter = on_enter
+        self.on_escape = on_escape
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Down and self.on_down:
+            self.on_down()
+            event.accept()
+            return
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter) and self.on_enter:
+            self.on_enter()
+            event.accept()
+            return
+        if event.key() == Qt.Key_Escape:
+            if self.text():
+                self.clear()
+                if self.on_escape:
+                    self.on_escape(cleared=True)
+            elif self.on_escape:
+                self.on_escape(cleared=False)
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
+class DropFileTable(QTableWidget):
+    """QTableWidget supporting external file drag-and-drop, internal row reorder, Delete/Enter, and type-to-filter."""
+
+    def __init__(
+        self,
+        on_drop_paths=None,
+        on_reorder_rows=None,
+        on_delete_key=None,
+        on_enter_key=None,
+        on_type_to_filter=None,
+        on_select_all=None,
+        on_copy_files=None,
+        on_copy_paths=None,
+        on_paste_files=None,
+        on_reveal_files=None,
+        copy_only_drag=False,
+        accept_drops=True,
+        parent=None,
+    ):
+        super().__init__(parent)
+        self.on_drop_paths = on_drop_paths
+        self.on_reorder_rows = on_reorder_rows
+        self.on_delete_key = on_delete_key
+        self.on_enter_key = on_enter_key
+        self.on_type_to_filter = on_type_to_filter
+        self.on_select_all = on_select_all
+        self.on_copy_files = on_copy_files
+        self.on_copy_paths = on_copy_paths
+        self.on_paste_files = on_paste_files
+        self.on_reveal_files = on_reveal_files
+        self.copy_only_drag = copy_only_drag
+        self._drop_indicator_row = -1
+        self._drag_start_pos = None
+        self._pending_toggle_row = -1
+        self.setAcceptDrops(accept_drops)
+        self.setDragEnabled(True)
+        self.setDragDropMode(QAbstractItemView.DragDrop if accept_drops else QAbstractItemView.DragOnly)
+        self.setDefaultDropAction(Qt.CopyAction if copy_only_drag else Qt.MoveAction)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            idx = self.indexAt(event.pos())
+            if (
+                idx.isValid()
+                and self.selectionModel().isRowSelected(idx.row(), QModelIndex())
+                and (event.modifiers() & (Qt.ShiftModifier | Qt.AltModifier | Qt.ControlModifier))
+            ):
+                # Preserve existing multi-selection when holding a modifier to start a drag
+                self._drag_start_pos = event.pos()
+                is_toggle_only = bool(event.modifiers() & Qt.ControlModifier) and not bool(
+                    event.modifiers() & (Qt.ShiftModifier | Qt.AltModifier)
+                )
+                self._pending_toggle_row = idx.row() if is_toggle_only else -1
+                event.accept()
+                return
+        self._drag_start_pos = None
+        self._pending_toggle_row = -1
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._drag_start_pos is not None and (event.buttons() & Qt.LeftButton):
+            if (event.pos() - self._drag_start_pos).manhattanLength() >= QApplication.startDragDistance():
+                self._drag_start_pos = None
+                self._pending_toggle_row = -1
+                self.startDrag(Qt.CopyAction | Qt.MoveAction)
+                return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if self._drag_start_pos is not None:
+            row = self._pending_toggle_row
+            self._drag_start_pos = None
+            self._pending_toggle_row = -1
+            if row >= 0 and row < self.rowCount():
+                self.selectionModel().select(
+                    self.model().index(row, 0), QItemSelectionModel.Toggle | QItemSelectionModel.Rows
+                )
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        mods = event.modifiers()
+        if mods == Qt.ControlModifier and key == Qt.Key_A:
+            self.selectAll()
+            if self.on_select_all:
+                self.on_select_all()
+            event.accept()
+            return
+        if mods == Qt.ControlModifier and key == Qt.Key_C:
+            if self.on_copy_files:
+                self.on_copy_files()
+                event.accept()
+                return
+        if mods == (Qt.ControlModifier | Qt.ShiftModifier) and key == Qt.Key_C:
+            if self.on_copy_paths:
+                self.on_copy_paths()
+                event.accept()
+                return
+        if mods == Qt.ControlModifier and key == Qt.Key_V:
+            if self.on_paste_files:
+                self.on_paste_files()
+                event.accept()
+                return
+        if mods == Qt.ControlModifier and key in (Qt.Key_Return, Qt.Key_Enter):
+            if self.on_reveal_files:
+                self.on_reveal_files()
+                event.accept()
+                return
+        if key in (Qt.Key_Delete, Qt.Key_Backspace) and mods == Qt.NoModifier:
+            if self.on_delete_key:
+                self.on_delete_key()
+                event.accept()
+                return
+        if key in (Qt.Key_Return, Qt.Key_Enter) and mods == Qt.NoModifier:
+            if self.on_enter_key:
+                self.on_enter_key()
+                event.accept()
+                return
+        if self.on_type_to_filter and mods in (Qt.NoModifier, Qt.ShiftModifier):
+            txt = event.text()
+            if txt and len(txt) == 1 and txt.isprintable() and not txt.isspace():
+                self.on_type_to_filter(txt)
+                event.accept()
+                return
+        super().keyPressEvent(event)
+
+    def startDrag(self, supportedActions):
+        rows = sorted({idx.row() for idx in self.selectionModel().selectedRows()})
+        if not rows:
+            return
+        paths = [self.item(r, 4).text() for r in rows if self.item(r, 4)]
+        mime = QMimeData()
+        payload = json.dumps({"rows": rows, "paths": paths, "copy_only": self.copy_only_drag}).encode("utf-8")
+        mime.setData(_MIME_WS_ROWS, payload)
+        drag = QDrag(self)
+        drag.setMimeData(mime)
+        if self.copy_only_drag:
+            drag.exec_(Qt.CopyAction, Qt.CopyAction)
+        else:
+            drag.exec_(Qt.CopyAction | Qt.MoveAction, Qt.MoveAction)
+
+    def _calc_drop_row(self, y: int) -> int:
+        row = self.rowAt(y)
+        if row < 0:
+            return self.rowCount()
+        rect = self.visualRect(self.model().index(row, 0))
+        if y > rect.center().y():
+            return row + 1
+        return row
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasFormat(_MIME_WS_ROWS) or event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            super().dragEnterEvent(event)
+
+    def dragMoveEvent(self, event):
+        if event.mimeData().hasFormat(_MIME_WS_ROWS):
+            self._drop_indicator_row = self._calc_drop_row(event.pos().y())
+            self.viewport().update()
+            event.acceptProposedAction()
+        elif event.mimeData().hasUrls():
+            self._drop_indicator_row = 0
+            self.viewport().update()
+            event.acceptProposedAction()
+        else:
+            super().dragMoveEvent(event)
+
+    def dragLeaveEvent(self, event):
+        self._drop_indicator_row = -1
+        self.viewport().update()
+        super().dragLeaveEvent(event)
+
+    def dropEvent(self, event):
+        drop_row = self._drop_indicator_row
+        self._drop_indicator_row = -1
+        self.viewport().update()
+        mime = event.mimeData()
+        if mime.hasFormat(_MIME_WS_ROWS) and self.on_reorder_rows:
+            try:
+                data = json.loads(bytes(mime.data(_MIME_WS_ROWS)).decode("utf-8"))
+                src_rows = data.get("rows", [])
+                target_row = drop_row if drop_row >= 0 else self._calc_drop_row(event.pos().y())
+                self.on_reorder_rows(src_rows, target_row)
+                event.acceptProposedAction()
+                return
+            except Exception:
+                pass
+        if mime.hasUrls() and self.on_drop_paths:
+            paths = [u.toLocalFile() for u in mime.urls() if u.toLocalFile()]
+            if paths:
+                self.on_drop_paths(paths)
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self._drop_indicator_row >= 0 and self.rowCount() > 0:
+            painter = QPainter(self.viewport())
+            painter.setRenderHint(QPainter.Antialiasing)
+            if self._drop_indicator_row >= self.rowCount():
+                rect = self.visualRect(self.model().index(self.rowCount() - 1, 0))
+                y = rect.bottom()
+            else:
+                rect = self.visualRect(self.model().index(self._drop_indicator_row, 0))
+                y = rect.top()
+            y = max(1, min(y, self.viewport().height() - 2))
+            painter.setPen(QPen(QColor("#2563EB"), 2))
+            painter.drawLine(6, y, self.viewport().width() - 6, y)
+            painter.setBrush(QColor("#2563EB"))
+            painter.drawEllipse(QRectF(2, y - 3.5, 7, 7))
+            painter.end()
+
+
+class WorkspaceListWidget(QListWidget):
+    """Left sidebar workspace list accepting files dragged from ws_table or external Finder/Explorer."""
+
+    def __init__(self, on_drop_to_ws=None, on_enter_key=None, on_paste_files=None, parent=None):
+        super().__init__(parent)
+        self.on_drop_to_ws = on_drop_to_ws
+        self.on_enter_key = on_enter_key
+        self.on_paste_files = on_paste_files
+        self._hover_row = -1
+        self._hover_mode = ""
+        self._hover_count = 0
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(False)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        mods = event.modifiers()
+        if key in (Qt.Key_Return, Qt.Key_Enter) and mods == Qt.NoModifier:
+            if self.on_enter_key:
+                self.on_enter_key()
+                event.accept()
+                return
+        if mods == Qt.ControlModifier and key == Qt.Key_V:
+            if self.on_paste_files:
+                self.on_paste_files()
+                event.accept()
+                return
+        super().keyPressEvent(event)
+
+    def dragEnterEvent(self, event):
+        mime = event.mimeData()
+        if mime.hasFormat(_MIME_WS_ROWS) or mime.hasUrls():
+            event.acceptProposedAction()
+        else:
+            super().dragEnterEvent(event)
+
+    def dragMoveEvent(self, event):
+        mime = event.mimeData()
+        item = self.itemAt(event.pos())
+        if item and mime.hasFormat(_MIME_WS_ROWS):
+            self._hover_row = self.row(item)
+            copy_only = False
+            try:
+                data = json.loads(bytes(mime.data(_MIME_WS_ROWS)).decode("utf-8"))
+                self._hover_count = len(data.get("paths", []))
+                copy_only = bool(data.get("copy_only", False))
+            except Exception:
+                self._hover_count = 0
+            is_copy = copy_only or _is_copy_drag(event.keyboardModifiers() | QApplication.keyboardModifiers())
+            self._hover_mode = "copy" if is_copy else "move"
+            self.viewport().update()
+            event.setDropAction(Qt.CopyAction if is_copy else Qt.MoveAction)
+            event.accept()
+        elif item and mime.hasUrls():
+            self._hover_row = self.row(item)
+            self._hover_mode = "copy"
+            self._hover_count = sum(1 for u in mime.urls() if u.toLocalFile())
+            self.viewport().update()
+            event.setDropAction(Qt.CopyAction)
+            event.accept()
+        else:
+            self._hover_row = -1
+            self._hover_mode = ""
+            self._hover_count = 0
+            self.viewport().update()
+            event.ignore()
+
+    def dragLeaveEvent(self, event):
+        self._hover_row = -1
+        self._hover_mode = ""
+        self._hover_count = 0
+        self.viewport().update()
+        super().dragLeaveEvent(event)
+
+    def dropEvent(self, event):
+        item = self.itemAt(event.pos())
+        self._hover_row = -1
+        self._hover_mode = ""
+        self._hover_count = 0
+        self.viewport().update()
+        if not item or not self.on_drop_to_ws:
+            event.ignore()
+            return
+        target_ws = item.data(Qt.UserRole)
+        mime = event.mimeData()
+        if mime.hasFormat(_MIME_WS_ROWS):
+            try:
+                data = json.loads(bytes(mime.data(_MIME_WS_ROWS)).decode("utf-8"))
+                paths = data.get("paths", [])
+                copy_only = bool(data.get("copy_only", False))
+                is_copy = copy_only or _is_copy_drag(event.keyboardModifiers() | QApplication.keyboardModifiers())
+                move = not is_copy
+                if paths:
+                    self.on_drop_to_ws(target_ws, paths, move)
+                event.setDropAction(Qt.CopyAction if is_copy else Qt.MoveAction)
+                event.accept()
+                return
+            except Exception:
+                pass
+        if mime.hasUrls():
+            paths = [u.toLocalFile() for u in mime.urls() if u.toLocalFile()]
+            if paths:
+                self.on_drop_to_ws(target_ws, paths, False)
+            event.setDropAction(Qt.CopyAction)
+            event.accept()
+            return
+        event.ignore()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if 0 <= self._hover_row < self.count():
+            item = self.item(self._hover_row)
+            rect = self.visualItemRect(item).adjusted(2, 1, -2, -1)
+            is_copy = self._hover_mode == "copy"
+            accent = QColor("#059669") if is_copy else QColor("#2563EB")
+            fill = QColor(5, 150, 105, 22) if is_copy else QColor(37, 99, 235, 22)
+            painter = QPainter(self.viewport())
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(QPen(accent, 2))
+            painter.setBrush(fill)
+            painter.drawRoundedRect(QRectF(rect), 6, 6)
+            if self._hover_mode:
+                count_str = f" {self._hover_count} 项" if self._hover_count > 0 else ""
+                badge_text = f"+ 复制{count_str}" if is_copy else f"→ 移动{count_str}"
+                font = QFont(self.font())
+                font.setPixelSize(11)
+                font.setBold(True)
+                painter.setFont(font)
+                fm = painter.fontMetrics()
+                tw = fm.horizontalAdvance(badge_text)
+                pill_w = tw + 12
+                pill_h = min(rect.height() - 6, 20)
+                pill_x = rect.right() - pill_w - 6
+                pill_y = rect.center().y() - pill_h / 2.0
+                pill_rect = QRectF(pill_x, pill_y, pill_w, pill_h)
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(accent)
+                painter.drawRoundedRect(pill_rect, pill_h / 2.0, pill_h / 2.0)
+                painter.setPen(QColor("#FFFFFF"))
+                painter.drawText(pill_rect, Qt.AlignCenter, badge_text)
+            painter.end()
+
+
+class EmptyDropZone(QFrame):
+    """Friendly empty-state card that also accepts drag-and-drop."""
+
+    def __init__(self, on_drop_paths=None, on_browse=None, parent=None):
+        super().__init__(parent)
+        self.setObjectName("EmptyDropZone")
+        self.on_drop_paths = on_drop_paths
+        self.setAcceptDrops(True)
+
+        layout = QVBoxLayout(self)
+        layout.setAlignment(Qt.AlignCenter)
+        layout.setSpacing(10)
+
+        title = QLabel("工作区暂无文件")
+        title.setObjectName("EmptyTitle")
+        title.setAlignment(Qt.AlignCenter)
+
+        sub = QLabel(
+            f"将文件或文件夹直接拖放到此处，或按 {pb.fmt_shortcut('Ctrl+O')} 添加 / "
+            f"{pb.fmt_shortcut('Ctrl+V')} 粘贴路径"
+        )
+        sub.setObjectName("EmptySub")
+        sub.setAlignment(Qt.AlignCenter)
+
+        btn = QPushButton("选择文件添加")
+        btn.setObjectName("PrimaryBtn")
+        btn.setFixedWidth(140)
+        if on_browse:
+            btn.clicked.connect(on_browse)
+
+        layout.addWidget(title)
+        layout.addWidget(sub)
+        layout.addSpacing(4)
+        layout.addWidget(btn, alignment=Qt.AlignCenter)
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        if event.mimeData().hasUrls() and self.on_drop_paths:
+            paths = [u.toLocalFile() for u in event.mimeData().urls() if u.toLocalFile()]
+            if paths:
+                self.on_drop_paths(paths)
+            event.acceptProposedAction()
+
+
+class HotkeyRecorderEdit(QLineEdit):
+    """Press-to-record hotkey input with live modifier preview and conflict callback."""
+
+    def __init__(self, initial_value: str = "", on_changed=None, parent=None):
+        super().__init__(parent)
+        self.hotkey_value = initial_value or default_global_hotkey()
+        self.on_changed = on_changed
+        self.setReadOnly(True)
+        self.setText(self.hotkey_value)
+        self.setPlaceholderText("点击此处并直接按下快捷键组合...")
+        self.setToolTip("点击后直接按下快捷键组合，按 Backspace 禁用，按 Esc 取消")
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self.setText("请按下快捷键组合...")
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self.setText(self.hotkey_value)
+
+    def clear_hotkey(self):
+        self.hotkey_value = "禁用"
+        self.setText(self.hotkey_value)
+        if self.on_changed:
+            self.on_changed(self.hotkey_value)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        mods = event.modifiers()
+
+        # Escape cancels recording without closing parent dialog
+        if key == Qt.Key_Escape and mods == Qt.NoModifier:
+            self.setText(self.hotkey_value)
+            self.clearFocus()
+            event.accept()
+            return
+
+        # Backspace / Delete clears hotkey
+        if key in (Qt.Key_Backspace, Qt.Key_Delete) and mods == Qt.NoModifier:
+            self.clear_hotkey()
+            self.clearFocus()
+            event.accept()
+            return
+
+        mod_parts = []
+        if pb.is_macos():
+            if mods & Qt.MetaModifier:
+                mod_parts.append("Ctrl")
+            if mods & Qt.ControlModifier:
+                mod_parts.append("Cmd")
+        else:
+            if mods & Qt.ControlModifier:
+                mod_parts.append("Ctrl")
+            if mods & Qt.MetaModifier:
+                mod_parts.append("Win")
+        if mods & Qt.AltModifier:
+            mod_parts.append("Alt")
+        if mods & Qt.ShiftModifier:
+            mod_parts.append("Shift")
+
+        # Pure modifier press -> show live preview
+        if key in (Qt.Key_Control, Qt.Key_Shift, Qt.Key_Alt, Qt.Key_Meta, Qt.Key_Super_L, Qt.Key_Super_R):
+            if mod_parts:
+                self.setText("+".join(mod_parts) + "+...")
+            event.accept()
+            return
+
+        key_name = self._key_to_name(key)
+        if not key_name:
+            event.accept()
+            return
+
+        is_fn_key = key_name.startswith("F") and key_name[1:].isdigit()
+        if not mod_parts and not is_fn_key:
+            self.setText("请搭配 Ctrl / Alt / Shift 或使用 F1-F12")
+            event.accept()
+            return
+
+        combo = "+".join(mod_parts + [key_name])
+        self.hotkey_value = combo
+        self.setText(combo)
+        self.clearFocus()
+        if self.on_changed:
+            self.on_changed(combo)
+        event.accept()
+
+    @staticmethod
+    def _key_to_name(key: int) -> str:
+        if Qt.Key_A <= key <= Qt.Key_Z:
+            return chr(key)
+        if Qt.Key_0 <= key <= Qt.Key_9:
+            return chr(key)
+        if Qt.Key_F1 <= key <= Qt.Key_F12:
+            return f"F{key - Qt.Key_F1 + 1}"
+        special = {
+            Qt.Key_Space: "Space",
+            Qt.Key_Tab: "Tab",
+            Qt.Key_Return: "Enter",
+            Qt.Key_Enter: "Enter",
+            Qt.Key_Up: "Up",
+            Qt.Key_Down: "Down",
+            Qt.Key_Left: "Left",
+            Qt.Key_Right: "Right",
+        }
+        return special.get(key, "")
+
+
+class CleanComboBox(QPushButton):
+    """Theme-aware selector button backed by a clean QMenu (avoids macOS QComboBox popup quirks)."""
+
+    currentIndexChanged = pyqtSignal(int)
+
+    def __init__(self, theme: str = "light", parent=None):
+        super().__init__(parent)
+        self._items = []
+        self._current_idx = -1
+        self._theme = theme
+        self.setFixedHeight(32)
+        self.setStyleSheet("QPushButton { text-align: left; padding: 4px 28px 4px 12px; }")
+        self.clicked.connect(self._open_menu)
+
+    def addItem(self, text: str, userData=None):
+        self._items.append((text, userData))
+        if self._current_idx == -1:
+            self._current_idx = 0
+            self.setText(text)
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def findData(self, val) -> int:
+        for i, (_, data) in enumerate(self._items):
+            if data == val:
+                return i
+        return -1
+
+    def currentIndex(self) -> int:
+        return self._current_idx
+
+    def currentData(self):
+        if 0 <= self._current_idx < len(self._items):
+            return self._items[self._current_idx][1]
+        return None
+
+    def setCurrentIndex(self, idx: int):
+        if 0 <= idx < len(self._items) and idx != self._current_idx:
+            self._current_idx = idx
+            self.setText(self._items[idx][0])
+            self.currentIndexChanged.emit(idx)
+
+    def _open_menu(self):
+        menu = QMenu(self)
+        menu.setMinimumWidth(self.width())
+        t = get_theme_tokens(self._theme)
+        use_native_check = pb.is_macos()
+        for i, (text, _) in enumerate(self._items):
+            is_cur = (i == self._current_idx)
+            label = text if use_native_check else (("✓  " if is_cur else "    ") + text)
+            act = menu.addAction(label)
+            if use_native_check:
+                act.setCheckable(True)
+                act.setChecked(is_cur)
+            act.triggered.connect(lambda checked=False, idx=i: self.setCurrentIndex(idx))
+        item_pad = "7px 16px 7px 26px" if use_native_check else "7px 14px"
+        menu.setStyleSheet(
+            f"QMenu {{ background-color: {t['bg_card']}; border: 1px solid {t['border']}; padding: 5px; color: {t['text']}; }}"
+            f"QMenu::item {{ padding: {item_pad}; border-radius: 6px; color: {t['text']}; }}"
+            f"QMenu::item:selected {{ background-color: {t['bg_hover']}; color: {t['text_strong']}; }}"
+        )
+        menu.exec_(self.mapToGlobal(QPoint(0, self.height() + 4)))
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        color = self.palette().text().color()
+        color.setAlpha(185)
+        p.setPen(QPen(color, 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        cx = self.width() - 15.0
+        cy = self.height() / 2.0 - 1.0
+        p.drawLine(QPointF(cx - 4.0, cy - 1.5), QPointF(cx, cy + 2.5))
+        p.drawLine(QPointF(cx, cy + 2.5), QPointF(cx + 4.0, cy - 1.5))
+        p.end()
+
+
+class CleanCheckBox(QCheckBox):
+    """QCheckBox that draws a crisp white checkmark inside the checked indicator."""
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.isChecked():
+            opt = QStyleOptionButton()
+            self.initStyleOption(opt)
+            ind = self.style().subElementRect(QStyle.SE_CheckBoxIndicator, opt, self)
+            if ind.isValid():
+                p = QPainter(self)
+                p.setRenderHint(QPainter.Antialiasing)
+                p.setPen(QPen(QColor("#FFFFFF"), 2.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                cx, cy = ind.center().x(), ind.center().y()
+                p.drawLine(QPointF(cx - 4.0, cy + 0.3), QPointF(cx - 1.2, cy + 3.2))
+                p.drawLine(QPointF(cx - 1.2, cy + 3.2), QPointF(cx + 4.3, cy - 3.0))
+                p.end()
+
+
+class NumericStepper(QFrame):
+    """Cross-platform modern numeric stepper (- [value] +) avoiding broken QSS spin arrows."""
+
+    def __init__(self, minimum: int, maximum: int, value: int, parent=None):
+        super().__init__(parent)
+        self.setObjectName("StepperBox")
+        self.setFixedHeight(30)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(2, 1, 2, 1)
+        layout.setSpacing(0)
+
+        self.btn_minus = QPushButton("−")
+        self.btn_minus.setObjectName("StepperBtn")
+        self.spin = QSpinBox()
+        self.spin.setObjectName("CleanSpin")
+        self.spin.setButtonSymbols(QAbstractSpinBox.NoButtons)
+        self.spin.setAlignment(Qt.AlignCenter)
+        self.spin.setRange(minimum, maximum)
+        self.spin.setValue(value)
+
+        self.btn_plus = QPushButton("+")
+        self.btn_plus.setObjectName("StepperBtn")
+
+        self.btn_minus.clicked.connect(self.spin.stepDown)
+        self.btn_plus.clicked.connect(self.spin.stepUp)
+
+        layout.addWidget(self.btn_minus)
+        layout.addWidget(self.spin)
+        layout.addWidget(self.btn_plus)
+
+    def value(self) -> int:
+        return self.spin.value()
+
+    def setValue(self, val: int) -> None:
+        self.spin.setValue(int(val))
+
+

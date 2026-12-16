@@ -1,6 +1,8 @@
 import os
 import ntpath
 import sys
+import logging
+import logging.handlers
 import configparser
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -13,6 +15,46 @@ APP_VERSION = "1.0.0"
 def default_global_hotkey() -> str:
     """Return platform-appropriate default global wake hotkey."""
     return "Ctrl+Cmd+W" if sys.platform == "darwin" else "Ctrl+Alt+W"
+
+
+LOG_LEVEL_MAP = {
+    "silent": logging.CRITICAL + 10,
+    "error": logging.ERROR,
+    "info": logging.INFO,
+    "debug": logging.DEBUG,
+}
+
+
+def configure_logging(data_dir: str, level_name: str = "silent") -> logging.Logger:
+    """Configure application logger. Default 'silent' emits nothing and creates no log file."""
+    logger = logging.getLogger("WorkspaceManagerPro")
+    for h in list(logger.handlers):
+        logger.removeHandler(h)
+        try:
+            h.close()
+        except Exception:
+            pass
+
+    norm_level = (level_name or "silent").strip().lower()
+    if norm_level not in LOG_LEVEL_MAP:
+        norm_level = "silent"
+
+    if norm_level == "silent":
+        logger.setLevel(LOG_LEVEL_MAP["silent"])
+        logger.addHandler(logging.NullHandler())
+        logger.propagate = False
+        return logger
+
+    os.makedirs(data_dir, exist_ok=True)
+    log_file = os.path.join(data_dir, "workspace_manager.log")
+    handler = logging.handlers.RotatingFileHandler(
+        log_file, maxBytes=1024 * 1024, backupCount=2, encoding="utf-8"
+    )
+    handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s", "%Y-%m-%d %H:%M:%S"))
+    logger.setLevel(LOG_LEVEL_MAP[norm_level])
+    logger.addHandler(handler)
+    logger.propagate = False
+    return logger
 
 CHANGELOG_ENTRIES = [
     (
@@ -275,6 +317,7 @@ class WorkspaceRepo:
             "themeMode": "system",
             "darkStartHour": 19,
             "darkEndHour": 7,
+            "logLevel": "silent",
         }
         self.load_config()
 
@@ -299,6 +342,7 @@ class WorkspaceRepo:
                 self.config["themeMode"] = s.get("ThemeMode", "system")
                 self.config["darkStartHour"] = s.getint("DarkStartHour", 19)
                 self.config["darkEndHour"] = s.getint("DarkEndHour", 7)
+                self.config["logLevel"] = s.get("LogLevel", "silent").strip().lower() or "silent"
             if cp.has_section("State"):
                 self.config["lastWorkspace"] = cp["State"].get("LastWorkspace", "")
                 pinned_raw = cp["State"].get("PinnedWorkspaces", "")
@@ -326,6 +370,7 @@ class WorkspaceRepo:
             "ThemeMode": str(self.config.get("themeMode", "system")),
             "DarkStartHour": str(self.config.get("darkStartHour", 19)),
             "DarkEndHour": str(self.config.get("darkEndHour", 7)),
+            "LogLevel": str(self.config.get("logLevel", "silent")),
         }
         cp["State"] = {
             "LastWorkspace": str(self.config["lastWorkspace"]),
