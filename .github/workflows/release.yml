@@ -30,6 +30,15 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: .venv/bin/python -m unittest discover -s tests -v
 
+      - name: Resolve version
+        id: ver
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$(.venv/bin/python -c 'import core; print(core.APP_VERSION)')" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build macOS .app
         run: bash packaging/macos/build_macos.sh
 
@@ -42,13 +51,13 @@ jobs:
             -volname "工作区管理器 Pro" \
             -srcfolder build/dmg_stage \
             -ov -format UDZO \
-            "dist/WorkspaceManagerPro-macOS-arm64.dmg"
+            "dist/WorkspaceManagerPro-${{ steps.ver.outputs.version }}-macOS-arm64.dmg"
 
       - name: Upload macOS DMG
         uses: actions/upload-artifact@v4
         with:
           name: WorkspaceManagerPro-macOS-dmg
-          path: dist/WorkspaceManagerPro-macOS-arm64.dmg
+          path: dist/WorkspaceManagerPro-${{ steps.ver.outputs.version }}-macOS-arm64.dmg
 
   build-windows:
     runs-on: windows-latest
@@ -73,14 +82,25 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python -m unittest discover -s tests -v
 
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          if ("${{ github.ref }}".StartsWith("refs/tags/v")) {
+            $v = "${{ github.ref_name }}".TrimStart("v")
+          } else {
+            $v = python -c "import core; print(core.APP_VERSION)"
+          }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
       - name: Build Windows single-file .exe
-        run: pyinstaller --noconfirm --onefile --windowed --name "WorkspaceManagerPro" --icon "assets\app_icon.png" --add-data "assets\app_icon.png;assets" main.py
+        run: pyinstaller --noconfirm --onefile --windowed --name "WorkspaceManagerPro-${{ steps.ver.outputs.version }}-Windows-x64" --icon "assets\app_icon.png" --add-data "assets\app_icon.png;assets" main.py
 
       - name: Upload Windows EXE
         uses: actions/upload-artifact@v4
         with:
           name: WorkspaceManagerPro-Windows-exe
-          path: dist/WorkspaceManagerPro.exe
+          path: dist/WorkspaceManagerPro-${{ steps.ver.outputs.version }}-Windows-x64.exe
 
   build-uos-deb:
     runs-on: ubuntu-latest
@@ -107,7 +127,13 @@ jobs:
         run: python -m unittest discover -s tests -v
 
       - name: Build UOS v20 .deb package
-        run: bash packaging/uos/build_deb.sh
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF_NAME#v}"
+          else
+            VER="$(python -c 'import core; print(core.APP_VERSION)')"
+          fi
+          bash packaging/uos/build_deb.sh "$VER"
 
       - name: Upload UOS DEB
         uses: actions/upload-artifact@v4

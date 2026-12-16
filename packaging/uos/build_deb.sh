@@ -2,8 +2,8 @@
 set -e
 
 PKG_NAME="workspace-manager-pro"
-VERSION="1.0.0"
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+VERSION="${1:-$(PYTHONPATH="$ROOT_DIR" python3 -c 'import core; print(core.APP_VERSION)' 2>/dev/null || echo 1.0.0)}"
 BUILD_DIR="$ROOT_DIR/dist/deb_build"
 
 rm -rf "$BUILD_DIR"
