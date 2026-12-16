@@ -2,7 +2,7 @@ import os
 import json
 from typing import List, Dict
 
-from PyQt5.QtCore import Qt, QUrl, QTimer, QMimeData, QRectF, QPointF, QPoint, QModelIndex, pyqtSignal
+from PyQt5.QtCore import Qt, QUrl, QTimer, QMimeData, QRectF, QPointF, QPoint, QModelIndex, QSize, pyqtSignal
 from PyQt5.QtGui import QKeySequence, QColor, QPainter, QPen, QBrush, QDrag, QFont
 from PyQt5.QtWidgets import (
     QApplication,
@@ -12,6 +12,8 @@ from PyQt5.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
     QListWidget,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QAbstractItemView,
     QPushButton,
     QLineEdit,
@@ -27,6 +29,7 @@ from PyQt5.QtWidgets import (
 
 from core import default_global_hotkey
 from styles import get_theme_tokens
+from icons import make_icon
 import platform_bridge as pb
 
 
@@ -103,6 +106,7 @@ class DropFileTable(QTableWidget):
         on_reveal_files=None,
         copy_only_drag=False,
         accept_drops=True,
+        on_drag_state=None,
         parent=None,
     ):
         super().__init__(parent)
@@ -116,6 +120,7 @@ class DropFileTable(QTableWidget):
         self.on_copy_paths = on_copy_paths
         self.on_paste_files = on_paste_files
         self.on_reveal_files = on_reveal_files
+        self.on_drag_state = on_drag_state
         self.copy_only_drag = copy_only_drag
         self._drop_indicator_row = -1
         self._drag_start_pos = None
@@ -224,10 +229,16 @@ class DropFileTable(QTableWidget):
         mime.setData(_MIME_WS_ROWS, payload)
         drag = QDrag(self)
         drag.setMimeData(mime)
-        if self.copy_only_drag:
-            drag.exec_(Qt.CopyAction, Qt.CopyAction)
-        else:
-            drag.exec_(Qt.CopyAction | Qt.MoveAction, Qt.MoveAction)
+        if self.on_drag_state:
+            self.on_drag_state(True)
+        try:
+            if self.copy_only_drag:
+                drag.exec_(Qt.CopyAction, Qt.CopyAction)
+            else:
+                drag.exec_(Qt.CopyAction | Qt.MoveAction, Qt.MoveAction)
+        finally:
+            if self.on_drag_state:
+                self.on_drag_state(False)
 
     def _calc_drop_row(self, y: int) -> int:
         row = self.rowAt(y)
@@ -303,6 +314,98 @@ class DropFileTable(QTableWidget):
             painter.end()
 
 
+class WorkspaceItemDelegate(QStyledItemDelegate):
+    """Paints aligned workspace rows with right-aligned counts, linear pin icons, and group dividers."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.theme = "light"
+
+    def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
+        is_last_pinned = bool(index.data(Qt.UserRole + 3))
+        return QSize(option.rect.width(), 44 if is_last_pinned else 36)
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex):
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        t = get_theme_tokens(self.theme)
+
+        name = index.data(Qt.UserRole) or index.data(Qt.DisplayRole) or ""
+        is_pinned = bool(index.data(Qt.UserRole + 1))
+        count = index.data(Qt.UserRole + 2)
+        if count is None:
+            count = 0
+        is_last_pinned = bool(index.data(Qt.UserRole + 3))
+
+        row_rect = option.rect.adjusted(2, 2, -2, -9 if is_last_pinned else -2)
+        is_selected = bool(option.state & QStyle.State_Selected)
+        is_hover = bool(option.state & QStyle.State_MouseOver)
+
+        if is_selected:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(t["accent_tint"]))
+            painter.drawRoundedRect(QRectF(row_rect), 6, 6)
+        elif is_hover:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(t["bg_hover"]))
+            painter.drawRoundedRect(QRectF(row_rect), 6, 6)
+
+        # Right-aligned count pill
+        count_str = str(count)
+        badge_font = QFont(option.font)
+        badge_font.setPixelSize(max(11, option.font.pixelSize() - 2 if option.font.pixelSize() > 0 else 11))
+        badge_font.setWeight(QFont.DemiBold)
+        painter.setFont(badge_font)
+        bfm = painter.fontMetrics()
+        pill_w = max(24, bfm.horizontalAdvance(count_str) + 12)
+        pill_h = 19
+        pill_x = row_rect.right() - pill_w - 8
+        pill_y = row_rect.center().y() - pill_h / 2.0
+        pill_rect = QRectF(pill_x, pill_y, pill_w, pill_h)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(t["badge_bg"] if is_selected else t["bg_elevated"]))
+        painter.drawRoundedRect(pill_rect, pill_h / 2.0, pill_h / 2.0)
+        painter.setPen(QColor(t["badge_text"] if is_selected else t["text_sec"]))
+        painter.drawText(pill_rect, Qt.AlignCenter, count_str)
+
+        right_edge = pill_x - 6
+        if is_pinned:
+            pin_size = 13
+            pin_x = int(right_edge - pin_size)
+            pin_y = int(row_rect.center().y() - pin_size / 2.0)
+            pin_color = t["accent_text"] if is_selected else t["icon"]
+            make_icon("pin", pin_color, pin_size).paint(painter, pin_x, pin_y, pin_size, pin_size)
+            right_edge = pin_x - 6
+
+        # Left-aligned workspace name (uniform X across pinned and normal items)
+        text_font = QFont(option.font)
+        text_font.setWeight(QFont.DemiBold if (is_selected or is_pinned) else QFont.Normal)
+        painter.setFont(text_font)
+        tfm = painter.fontMetrics()
+        text_left = row_rect.left() + 10
+        avail_w = max(20, int(right_edge - text_left))
+        elided = tfm.elidedText(str(name), Qt.ElideRight, avail_w)
+        painter.setPen(QColor(t["accent_text"] if is_selected else t["text"]))
+        painter.drawText(
+            QRectF(text_left, row_rect.top(), avail_w, row_rect.height()),
+            Qt.AlignVCenter | Qt.AlignLeft,
+            elided,
+        )
+
+        # Bottom visual separation: stronger group divider after last pinned item, subtle hairline otherwise
+        if is_last_pinned:
+            div_y = option.rect.bottom() - 4
+            painter.setPen(QPen(QColor(t["border"]), 1))
+            painter.drawLine(option.rect.left() + 8, div_y, option.rect.right() - 8, div_y)
+        else:
+            hair = QColor(t["border_light"])
+            hair.setAlpha(150)
+            painter.setPen(QPen(hair, 1))
+            painter.drawLine(option.rect.left() + 10, option.rect.bottom(), option.rect.right() - 10, option.rect.bottom())
+
+        painter.restore()
+
+
 class WorkspaceListWidget(QListWidget):
     """Left sidebar workspace list accepting files dragged from ws_table or external Finder/Explorer."""
 
@@ -314,8 +417,15 @@ class WorkspaceListWidget(QListWidget):
         self._hover_row = -1
         self._hover_mode = ""
         self._hover_count = 0
+        self._delegate = WorkspaceItemDelegate(self)
+        self.setItemDelegate(self._delegate)
+        self.setMouseTracking(True)
         self.setAcceptDrops(True)
         self.setDropIndicatorShown(False)
+
+    def set_theme(self, theme: str):
+        self._delegate.theme = theme
+        self.viewport().update()
 
     def keyPressEvent(self, event):
         key = event.key()

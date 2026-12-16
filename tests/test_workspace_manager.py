@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from PyQt5.QtCore import Qt, QEvent, QPoint
 from PyQt5.QtGui import QKeyEvent, QMouseEvent
-from PyQt5.QtWidgets import QApplication, QTableWidgetItem
+from PyQt5.QtWidgets import QApplication, QTableWidgetItem, QMessageBox
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
@@ -732,6 +732,48 @@ class TestAdditionalFlows(unittest.TestCase):
             win.hist_table.selectRow(0)
             win._add_history_to_target_ws("WS_HistTarget")
             self.assertEqual(win.repo.load_file_list(win.repo.ws_path("WS_HistTarget")), [f_pre])
+
+            # Temporary workspace sidebar in Recent History tab (via top-left toggle / Ctrl+B)
+            win.show()
+            QApplication.processEvents()
+            win.switch_page(1)
+            self.assertFalse(win.left_card.isVisible())
+
+            # Dragging from hist_table auto-expands sidebar and auto-collapses after drop
+            win._on_hist_drag_state(True)
+            self.assertTrue(win.left_card.isVisible())
+            win._on_hist_drag_state(False)
+            win._collapse_auto_hist_sidebar()
+            self.assertFalse(win.left_card.isVisible())
+
+            win.toggle_sidebar()
+            self.assertTrue(win.left_card.isVisible())
+            win.handle_drop_to_workspace("WS_HistTarget", [f_sub], move=False)
+            self.assertEqual(win.repo.load_file_list(win.repo.ws_path("WS_HistTarget")), [f_sub, f_pre])
+            win.switch_page(0)
+            self.assertTrue(win.left_card.isVisible())
+
+            # Clearing workspace empties its files without deleting the workspace itself
+            for i in range(win.ws_list.count()):
+                if win.ws_list.item(i).data(Qt.UserRole) == "WS_HistTarget":
+                    win.ws_list.setCurrentRow(i)
+                    break
+            with patch("main.QMessageBox.question", return_value=QMessageBox.Yes):
+                win.clear_current_workspace()
+            self.assertTrue(os.path.exists(win.repo.ws_path("WS_HistTarget")))
+            self.assertEqual(win.repo.load_file_list(win.repo.ws_path("WS_HistTarget")), [])
+            found_after_clear = [
+                win.ws_list.item(i).data(Qt.UserRole + 2)
+                for i in range(win.ws_list.count())
+                if win.ws_list.item(i).data(Qt.UserRole) == "WS_HistTarget"
+            ]
+            self.assertEqual(found_after_clear, [0])
+
+            win.hide()
+            win._resize_save_timer.stop()
+            win.deleteLater()
+            QApplication.processEvents()
+
             win.hotkey_mgr.unregister()
 
     def test_workspace_pin_rename_and_icons(self):

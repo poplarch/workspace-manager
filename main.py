@@ -118,7 +118,7 @@ class WorkspaceManagerWindow(QMainWindow):
         self._register_global_hotkey()
 
         self.autosave_timer = QTimer(self)
-        self.autosave_timer.timeout.connect(self.auto_save_session)
+        self.autosave_timer.timeout.connect(self._on_auto_refresh_tick)
         self.autosave_timer.start(int(self.repo.config["autoSaveInterval"]) * 60 * 1000)
 
         self._theme_timer = QTimer(self)
@@ -154,6 +154,8 @@ class WorkspaceManagerWindow(QMainWindow):
             self.hist_table.verticalHeader().setDefaultSectionSize(row_h)
             if self.all_recent_files:
                 self.filter_history()
+        if hasattr(self, "ws_list"):
+            self.ws_list.set_theme(self._applied_theme)
         if hasattr(self, "btn_help"):
             self.btn_help.setIcon(make_icon("help", t["icon"], 15))
         if hasattr(self, "btn_settings"):
@@ -190,8 +192,9 @@ class WorkspaceManagerWindow(QMainWindow):
         # ---------------- Top Navigation Bar ----------------
         nav_bar = QFrame()
         nav_bar.setObjectName("TopNavBar")
+        nav_bar.setFixedHeight(54)
         nav_layout = QHBoxLayout(nav_bar)
-        nav_layout.setContentsMargins(14, 10, 14, 10)
+        nav_layout.setContentsMargins(14, 8, 14, 8)
 
         self.btn_toggle_sidebar = QPushButton()
         self.btn_toggle_sidebar.setObjectName("IconBtn")
@@ -243,16 +246,19 @@ class WorkspaceManagerWindow(QMainWindow):
         nav_layout.addWidget(self.btn_settings)
         root_layout.addWidget(nav_bar)
 
-        # ---------------- Main Stacked Pages ----------------
-        self.pages = QStackedWidget()
-        root_layout.addWidget(self.pages)
+        # ---------------- Main Split Container (Sidebar + Pages) ----------------
+        self._ws_sidebar_visible = True
+        self._hist_sidebar_visible = False
 
-        # Page 0: 工作区管理
-        page_ws = QWidget()
-        p0_layout = QVBoxLayout(page_ws)
-        p0_layout.setContentsMargins(14, 14, 14, 12)
+        content_wrap = QWidget()
+        content_layout = QVBoxLayout(content_wrap)
+        content_layout.setContentsMargins(14, 14, 14, 12)
+        root_layout.addWidget(content_wrap, 1)
 
         self.splitter = QSplitter(Qt.Horizontal)
+        content_layout.addWidget(self.splitter)
+
+        self.pages = QStackedWidget()
 
         # Left Sidebar Card
         self.left_card = QFrame()
@@ -426,18 +432,10 @@ class WorkspaceManagerWindow(QMainWindow):
         btn_row.addWidget(self.btn_launch, alignment=Qt.AlignVCenter)
         right_layout.addLayout(btn_row)
 
-        self.splitter.addWidget(self.left_card)
-        self.splitter.addWidget(right_card)
-        sw = max(160, min(600, int(self.repo.config.get("sidebarWidth", 250))))
-        self.splitter.setSizes([sw, max(400, self.width() - sw)])
-        self.splitter.splitterMoved.connect(lambda _pos, _idx: self._resize_save_timer.start(400))
-        p0_layout.addWidget(self.splitter)
+        # Page 0: 工作区管理 (right_card)
+        self.pages.addWidget(right_card)
 
-        # Page 1: 最近历史
-        page_hist = QWidget()
-        p1_layout = QVBoxLayout(page_hist)
-        p1_layout.setContentsMargins(14, 14, 14, 12)
-
+        # Page 1: 最近历史 (hist_card)
         hist_card = QFrame()
         hist_card.setObjectName("CardPanel")
         hist_layout = QVBoxLayout(hist_card)
@@ -467,19 +465,14 @@ class WorkspaceManagerWindow(QMainWindow):
         self.btn_refresh_hist.setToolTip("重新扫描最近文件 (F5)")
         self.btn_refresh_hist.clicked.connect(self.refresh_history_tab)
 
-        self.btn_save_sess = QPushButton("保存会话")
-        self.btn_save_sess.setToolTip(f"手动保存当前快照到 AutoSave.txt ({pb.fmt_shortcut('Ctrl+S')})")
-        self.btn_save_sess.clicked.connect(self.manual_save_session)
-
         self.btn_restore_sess = QPushButton("⚡ 恢复会话")
         self.btn_restore_sess.setObjectName("PrimaryBtn")
-        self.btn_restore_sess.setToolTip(f"按分类限流顺序恢复会话 ({pb.fmt_shortcut('Ctrl+R')})")
+        self.btn_restore_sess.setToolTip(f"按分类限流顺序恢复最近文档 ({pb.fmt_shortcut('Ctrl+R')})")
         self.btn_restore_sess.clicked.connect(self.restore_autosaved_session)
 
         search_row.addWidget(self.search_edit)
         search_row.addWidget(self.hist_count_badge)
         search_row.addWidget(self.btn_refresh_hist)
-        search_row.addWidget(self.btn_save_sess)
         search_row.addWidget(self.btn_restore_sess)
         hist_layout.addLayout(search_row)
 
@@ -491,6 +484,7 @@ class WorkspaceManagerWindow(QMainWindow):
             on_reveal_files=self.open_selected_folders,
             copy_only_drag=True,
             accept_drops=False,
+            on_drag_state=self._on_hist_drag_state,
         )
         self._setup_file_table(self.hist_table)
         self.hist_table.itemDoubleClicked.connect(lambda _: self.restore_selected_history())
@@ -510,10 +504,13 @@ class WorkspaceManagerWindow(QMainWindow):
         t2_bottom.addStretch()
         hist_layout.addLayout(t2_bottom)
 
-        p1_layout.addWidget(hist_card)
+        self.pages.addWidget(hist_card)
 
-        self.pages.addWidget(page_ws)
-        self.pages.addWidget(page_hist)
+        self.splitter.addWidget(self.left_card)
+        self.splitter.addWidget(self.pages)
+        sw = max(160, min(600, int(self.repo.config.get("sidebarWidth", 250))))
+        self.splitter.setSizes([sw, max(400, self.width() - sw)])
+        self.splitter.splitterMoved.connect(lambda _pos, _idx: self._resize_save_timer.start(400))
 
         if pb.is_macos():
             mb = self.menuBar()
@@ -531,13 +528,14 @@ class WorkspaceManagerWindow(QMainWindow):
 
     def switch_page(self, index: int):
         self.pages.setCurrentIndex(index)
+        self.btn_toggle_sidebar.setEnabled(True)
         if index == 0:
             self.btn_nav_ws.setChecked(True)
-            self.btn_toggle_sidebar.setEnabled(True)
+            self.left_card.setVisible(self._ws_sidebar_visible)
             QTimer.singleShot(0, lambda: self._auto_fit_columns(self.ws_table))
         else:
             self.btn_nav_hist.setChecked(True)
-            self.btn_toggle_sidebar.setEnabled(False)
+            self.left_card.setVisible(self._hist_sidebar_visible)
             QTimer.singleShot(0, lambda: self._auto_fit_columns(self.hist_table))
         self._update_window_title()
 
@@ -734,7 +732,6 @@ class WorkspaceManagerWindow(QMainWindow):
             empty_act.setEnabled(False)
 
         menu.addAction("恢复最近会话", self.restore_autosaved_session)
-        menu.addAction("保存当前会话", self.manual_save_session)
         menu.addSeparator()
 
         menu.addAction("设置...", self.show_settings_dialog)
@@ -773,11 +770,18 @@ class WorkspaceManagerWindow(QMainWindow):
         current = self.current_ws_name
         self.ws_list.blockSignals(True)
         self.ws_list.clear()
-        for name, _, is_pinned in self.repo.list_workspaces():
+        ws_entries = self.repo.list_workspaces()
+        pinned_indices = [idx for idx, (_, _, pin) in enumerate(ws_entries) if pin]
+        has_normal = any(not pin for _, _, pin in ws_entries)
+        last_pinned_idx = pinned_indices[-1] if (pinned_indices and has_normal) else -1
+
+        for idx, (name, _, is_pinned) in enumerate(ws_entries):
             count = len(self.repo.load_file_list(self.repo.ws_path(name)))
-            prefix = "📌 " if is_pinned else ""
-            item = QListWidgetItem(f"{prefix}{name}   ({count})")
+            item = QListWidgetItem(name)
             item.setData(Qt.UserRole, name)
+            item.setData(Qt.UserRole + 1, is_pinned)
+            item.setData(Qt.UserRole + 2, count)
+            item.setData(Qt.UserRole + 3, idx == last_pinned_idx)
             self.ws_list.addItem(item)
         self.ws_list.blockSignals(False)
 
@@ -791,12 +795,23 @@ class WorkspaceManagerWindow(QMainWindow):
     def update_workspace_counts_in_place(self):
         """Update item counts in the sidebar without reordering items mid-workflow."""
         pinned_set = set(self.repo.config.get("pinnedWorkspaces", []))
-        for i in range(self.ws_list.count()):
+        total = self.ws_list.count()
+        pinned_indices = [
+            i for i in range(total)
+            if self.ws_list.item(i).data(Qt.UserRole) in pinned_set
+        ]
+        has_normal = len(pinned_indices) < total
+        last_pinned_idx = pinned_indices[-1] if (pinned_indices and has_normal) else -1
+        for i in range(total):
             item = self.ws_list.item(i)
             name = item.data(Qt.UserRole)
+            is_pinned = name in pinned_set
             count = len(self.repo.load_file_list(self.repo.ws_path(name)))
-            prefix = "📌 " if name in pinned_set else ""
-            item.setText(f"{prefix}{name}   ({count})")
+            item.setText(name)
+            item.setData(Qt.UserRole + 1, is_pinned)
+            item.setData(Qt.UserRole + 2, count)
+            item.setData(Qt.UserRole + 3, i == last_pinned_idx)
+        self.ws_list.viewport().update()
         self.refresh_tray_menu()
 
     def on_ws_selected(self):
@@ -1096,7 +1111,14 @@ class WorkspaceManagerWindow(QMainWindow):
         if not items:
             return
         names = [i.data(Qt.UserRole) for i in items]
-        if QMessageBox.question(self, "删除确认", f"确定删除选中的 {len(names)} 个工作区吗？") != QMessageBox.Yes:
+        preview = "、".join(names[:3]) + (" 等" if len(names) > 3 else "")
+        if QMessageBox.question(
+            self,
+            "删除工作区确认",
+            f"确定删除选中的 {len(names)} 个工作区 [{preview}] 吗？\n（仅移除工作区列表配置，不会删除磁盘原文件）",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        ) != QMessageBox.Yes:
             return
         for n in names:
             p = self.repo.ws_path(n)
@@ -1611,14 +1633,42 @@ class WorkspaceManagerWindow(QMainWindow):
     def toggle_sidebar(self):
         vis = not self.left_card.isVisible()
         self.left_card.setVisible(vis)
+        if self.pages.currentIndex() == 0:
+            self._ws_sidebar_visible = vis
+        else:
+            self._hist_sidebar_visible = vis
+            QTimer.singleShot(0, lambda: self._auto_fit_columns(self.hist_table))
+
+    def _on_hist_drag_state(self, active: bool):
+        if active:
+            if self.pages.currentIndex() == 1 and not self.left_card.isVisible():
+                self._auto_opened_hist_sidebar = True
+                self.left_card.setVisible(True)
+                QApplication.processEvents()
+        else:
+            if getattr(self, "_auto_opened_hist_sidebar", False):
+                self._auto_opened_hist_sidebar = False
+                QTimer.singleShot(180, self._collapse_auto_hist_sidebar)
+
+    def _collapse_auto_hist_sidebar(self):
+        if self.pages.currentIndex() == 1 and not self._hist_sidebar_visible:
+            self.left_card.setVisible(False)
 
     # ---------------- Tab 2: Recent History ----------------
-    def refresh_history_tab(self):
+    def _on_auto_refresh_tick(self):
+        if hasattr(self, "search_edit") and self.search_edit.hasFocus():
+            self.auto_save_session()
+            return
+        self.refresh_history_tab(silent=True)
+
+    def refresh_history_tab(self, silent: bool = False):
         max_scan = int(self.repo.config["maxScanFiles"])
         paths = pb.scan_recent_files(max_scan=max_scan)
         self.all_recent_files = [FileEntry.from_path(p) for p in paths]
         self.filter_history()
-        self.statusBar().showMessage(f"已刷新最近历史（扫描到 {len(self.all_recent_files)} 个文件）")
+        self.auto_save_session()
+        if not silent:
+            self.statusBar().showMessage(f"已刷新最近历史（扫描到 {len(self.all_recent_files)} 个文件）")
 
     def filter_history(self):
         kw = self.search_edit.text().strip()
@@ -1638,18 +1688,20 @@ class WorkspaceManagerWindow(QMainWindow):
 
     def manual_save_session(self):
         self.auto_save_session()
-        self.statusBar().showMessage("已手动保存当前会话快照到 AutoSave.txt")
+        self.statusBar().showMessage("已备份当前最近历史快照到 AutoSave.txt")
 
     def restore_autosaved_session(self):
-        if not os.path.exists(self.repo.autosave_file):
-            QMessageBox.information(self, "提示", "尚未找到 AutoSave.txt 会话快照。")
+        paths = [f.path for f in self.all_recent_files] if self.all_recent_files else []
+        if not paths and os.path.exists(self.repo.autosave_file):
+            paths = self.repo.load_file_list(self.repo.autosave_file)
+        if not paths:
+            QMessageBox.information(self, "提示", "暂无可恢复的近期文档记录。")
             return
         if QMessageBox.question(
             self, "恢复确认",
-            "确定要按分类限流顺序恢复上次保存的会话吗？\n(Word -> Excel -> PPT -> PDF -> 其他)"
+            "确定要按分类限流顺序恢复最近历史中的文档吗？\n(Word -> Excel -> PPT -> PDF -> 其他)"
         ) != QMessageBox.Yes:
             return
-        paths = self.repo.load_file_list(self.repo.autosave_file)
         ordered, counts = self.repo.build_ordered_restore_list(paths)
         opened = 0
         for p in ordered:
@@ -1860,7 +1912,8 @@ class WorkspaceManagerWindow(QMainWindow):
         menu.addAction(make_icon("import", ic), "导入工作区...", self.import_workspace)
         menu.addAction(make_icon("folder", ic), "打开工作区数据目录", lambda: pb.open_file(self.repo.session_dir))
         menu.addSeparator()
-        menu.addAction(make_icon("clear", dc), "清空工作区", self.clear_current_workspace)
+        menu.addAction(make_icon("clear", ic), "清空工作区", self.clear_current_workspace)
+        menu.addSeparator()
         menu.addAction(make_icon("trash", dc), "删除工作区", self.delete_selected_workspaces)
         menu.exec_(self.ws_list.viewport().mapToGlobal(pos))
 

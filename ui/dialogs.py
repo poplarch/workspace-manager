@@ -235,7 +235,7 @@ class SettingsDialog(QDialog):
         add_row(c_sess, "最近文件最大扫描数", self.spin_scan, "「最近历史」标签页最多扫描的近期文档条数", divider=True)
 
         self.spin_interval = NumericStepper(1, 60, int(repo.config["autoSaveInterval"]))
-        add_row(c_sess, "自动保存间隔 (分钟)", self.spin_interval, "后台自动备份最近会话快照到 AutoSave.txt", divider=False)
+        add_row(c_sess, "最近历史自动刷新间隔 (分钟)", self.spin_interval, "定时后台刷新近期文档并静默备份快照", divider=False)
 
         # Page 2: 系统与热键
         p_sys, c_sys = make_page("系统与热键", "配置全局唤醒快捷键、系统托盘驻留及开机自动启动")
