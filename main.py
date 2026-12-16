@@ -1317,7 +1317,7 @@ class WorkspaceManagerWindow(QMainWindow):
         self.ws_filter_edit = FilterLineEdit(
             on_down=lambda: self._focus_table_first_row(self.ws_table),
             on_enter=lambda: self._open_first_or_selected(self.ws_table, self.open_selected_ws_files),
-            on_escape=lambda cleared: self.ws_table.setFocus() if cleared else self.hide(),
+            on_escape=lambda cleared: self.ws_table.setFocus() if cleared else self._hide_to_background(),
         )
         self.ws_filter_edit.setObjectName("InlineFilter")
         self.ws_filter_edit.setClearButtonEnabled(True)
@@ -1451,7 +1451,7 @@ class WorkspaceManagerWindow(QMainWindow):
         self.search_edit = FilterLineEdit(
             on_down=lambda: self._focus_table_first_row(self.hist_table),
             on_enter=lambda: self._open_first_or_selected(self.hist_table, self.restore_selected_history),
-            on_escape=lambda cleared: self.hist_table.setFocus() if cleared else self.hide(),
+            on_escape=lambda cleared: self.hist_table.setFocus() if cleared else self._hide_to_background(),
         )
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.setPlaceholderText(
@@ -1901,7 +1901,7 @@ class WorkspaceManagerWindow(QMainWindow):
             self.search_edit.clear()
             self.hist_table.setFocus()
             return
-        self.hide()
+        self._hide_to_background()
 
     def _refresh_ws_view(self):
         self.ws_title_label.setText(self.current_ws_name or "未选择工作区")
@@ -2527,7 +2527,7 @@ class WorkspaceManagerWindow(QMainWindow):
         else:
             self.statusBar().showMessage(f"已批量启动 {opened} 个文件")
         if opened > 0 and self.repo.config.get("hideAfterLaunch", False):
-            self.hide()
+            self._hide_to_background()
 
     def rename_disk_file(self):
         paths = self._get_selected_paths(self.ws_table)
@@ -3131,17 +3131,28 @@ class WorkspaceManagerWindow(QMainWindow):
             self.show()
         self.raise_()
         self.activateWindow()
-        if pb.is_macos():
+        if pb.is_macos() and QApplication.platformName() != "offscreen":
             try:
                 import AppKit
-                AppKit.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+                ns_app = AppKit.NSApplication.sharedApplication()
+                ns_app.unhide_(None)
+                ns_app.activateIgnoringOtherApps_(True)
+            except Exception:
+                pass
+
+    def _hide_to_background(self):
+        self._save_window_size()
+        self.hide()
+        if pb.is_macos() and QApplication.platformName() != "offscreen":
+            try:
+                import AppKit
+                AppKit.NSApplication.sharedApplication().hide_(None)
             except Exception:
                 pass
 
     def toggle_main_window(self):
         if self.isVisible() and self.isActiveWindow():
-            self._save_window_size()
-            self.hide()
+            self._hide_to_background()
         else:
             self._bring_to_front()
 
@@ -3154,7 +3165,7 @@ class WorkspaceManagerWindow(QMainWindow):
             event.accept()
             return
         event.ignore()
-        self.hide()
+        self._hide_to_background()
         if not self._tray_notified and self.tray.isVisible():
             QTimer.singleShot(300, self._show_tray_background_notice)
 
