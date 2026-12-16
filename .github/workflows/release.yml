@@ -129,11 +129,14 @@ jobs:
       - name: Build offline UOS v20 binary (glibc 2.28)
         run: |
           docker run --rm -v "${{ github.workspace }}:/work" -w /work quay.io/pypa/manylinux_2_28_x86_64 bash -c '
-            /opt/python/cp311-cp311/bin/pip install --no-cache-dir -r requirements.txt pyinstaller &&
-            /opt/python/cp311-cp311/bin/pyinstaller --noconfirm --onedir --windowed \
+            dnf install -y python3.11 python3.11-devel &&
+            python3.11 -m venv /tmp/venv &&
+            /tmp/venv/bin/pip install --no-cache-dir -r requirements.txt pyinstaller &&
+            /tmp/venv/bin/pyinstaller --noconfirm --onedir --windowed \
               --name "workspace-manager-pro" \
               --add-data "assets/app_icon.png:assets" \
-              main.py
+              main.py &&
+            rm -f /work/workspace-manager-pro.spec
           '
 
       - name: Build UOS v20 .deb package
