@@ -1,9 +1,11 @@
 import os
+import ntpath
 import sys
 import configparser
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import List, Dict, Tuple
+from urllib.parse import unquote, urlparse
 
 APP_VERSION = "1.0.0"
 
@@ -52,6 +54,35 @@ def resolve_data_dir(app_dir: str) -> str:
         return os.path.expanduser("~/Library/Application Support/WorkspaceManagerPro")
     xdg_data = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
     return os.path.join(xdg_data, "WorkspaceManagerPro")
+
+
+def _win_fs_path(path: str) -> str:
+    """Use Windows extended-length prefix (\\\\?\\) when path approaches MAX_PATH (260 chars)."""
+    if sys.platform != "win32" or not path:
+        return path
+    norm = ntpath.normpath(path)
+    if len(norm) >= 248 and not norm.startswith("\\\\?\\") and ntpath.isabs(norm):
+        if norm.startswith("\\\\"):
+            return "\\\\?\\UNC\\" + norm[2:]
+        return "\\\\?\\" + norm
+    return path
+
+
+def _clean_imported_path(line: str) -> str:
+    """Normalize a line read from a workspace .txt file (strip BOM, quotes, file:// URI)."""
+    clean = line.lstrip("\ufeff").strip()
+    if len(clean) >= 2 and ((clean[0] == '"' and clean[-1] == '"') or (clean[0] == "'" and clean[-1] == "'")):
+        clean = clean[1:-1].strip()
+    if clean.lower().startswith("file://"):
+        parsed = urlparse(clean)
+        decoded = unquote(parsed.path or "")
+        if sys.platform == "win32" and len(decoded) >= 3 and decoded[0] == "/" and decoded[2] == ":":
+            decoded = decoded[1:]
+        if decoded:
+            clean = ntpath.normpath(decoded) if sys.platform == "win32" else decoded
+    elif sys.platform == "win32" and "/" in clean and not clean.startswith("\\\\"):
+        clean = ntpath.normpath(clean)
+    return clean
 
 
 @dataclass
@@ -120,18 +151,20 @@ class FileEntry:
 
     @classmethod
     def from_path(cls, path: str) -> "FileEntry":
+        path = _clean_imported_path(path)
         name = os.path.basename(path) or path
-        exists = os.path.exists(path)
+        fs_path = _win_fs_path(path)
+        exists = os.path.exists(fs_path)
         if exists:
             try:
-                is_dir = os.path.isdir(path)
-                stat = os.stat(path)
+                is_dir = os.path.isdir(fs_path)
+                stat = os.stat(fs_path)
                 size_bytes = 0 if is_dir else stat.st_size
                 mtime = stat.st_mtime
                 if is_dir:
                     # Shallow scan (direct children only, max 200) for accurate folder activity time
                     try:
-                        with os.scandir(path) as it:
+                        with os.scandir(fs_path) as it:
                             for idx, child in enumerate(it):
                                 if idx >= 200:
                                     break
@@ -352,10 +385,27 @@ class WorkspaceRepo:
         return os.path.join(self.session_dir, f"{name}.txt")
 
     def load_file_list(self, file_path: str) -> List[str]:
-        if not os.path.exists(file_path):
+        fs_path = _win_fs_path(file_path)
+        if not os.path.exists(fs_path):
             return []
-        with open(file_path, "r", encoding="utf-8") as f:
-            return [line.strip() for line in f if line.strip()]
+        with open(fs_path, "rb") as f:
+            raw = f.read()
+        if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+            text = raw.decode("utf-16", errors="replace")
+        else:
+            try:
+                text = raw.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                try:
+                    text = raw.decode("gb18030")
+                except UnicodeDecodeError:
+                    text = raw.decode("utf-8", errors="replace")
+        result = []
+        for line in text.splitlines():
+            clean = _clean_imported_path(line)
+            if clean:
+                result.append(clean)
+        return result
 
     def save_file_list(self, file_path: str, paths: List[str]) -> None:
         with open(file_path, "w", encoding="utf-8") as f:

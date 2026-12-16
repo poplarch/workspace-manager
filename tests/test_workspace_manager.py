@@ -22,6 +22,8 @@ from core import (
     get_file_type_group,
     resolve_data_dir,
     resolve_effective_theme,
+    _clean_imported_path,
+    _win_fs_path,
 )
 from hotkey_manager import (
     GlobalHotkeyManager,
@@ -640,6 +642,41 @@ class TestCrossPlatformParity(unittest.TestCase):
             with patch.object(sys, "platform", "linux"), patch.dict(os.environ, {"XDG_DATA_HOME": "/tmp/xdg_data"}):
                 self.assertEqual(resolve_data_dir(td), os.path.join("/tmp/xdg_data", "WorkspaceManagerPro"))
 
+    def test_windows_import_encodings_quotes_and_long_paths(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = WorkspaceRepo(td)
+            real_file = os.path.join(td, "项目报告.docx")
+            with open(real_file, "w") as f:
+                f.write("ok")
+
+            # 1. UTF-8 with BOM + surrounding quotes
+            bom_txt = os.path.join(td, "bom.txt")
+            with open(bom_txt, "wb") as f:
+                f.write(("\ufeff\"" + real_file + "\"\r\n").encode("utf-8"))
+            loaded_bom = repo.load_file_list(bom_txt)
+            self.assertEqual(loaded_bom, [os.path.normpath(real_file) if sys.platform == "win32" else real_file])
+            self.assertTrue(FileEntry.from_path(loaded_bom[0]).exists)
+
+            # 2. UTF-16 LE BOM (PowerShell 5.1 default)
+            u16_txt = os.path.join(td, "u16.txt")
+            with open(u16_txt, "wb") as f:
+                f.write(real_file.encode("utf-16"))
+            self.assertEqual(len(repo.load_file_list(u16_txt)), 1)
+
+            # 3. GB18030 / GBK (Chinese Windows ANSI)
+            gbk_txt = os.path.join(td, "gbk.txt")
+            with open(gbk_txt, "wb") as f:
+                f.write(real_file.encode("gb18030"))
+            self.assertEqual(repo.load_file_list(gbk_txt)[0].endswith("项目报告.docx"), True)
+
+            # 4. Windows MAX_PATH (>248 chars) & UNC prefix
+            with patch.object(sys, "platform", "win32"):
+                long_p = "C:\\" + ("a\\" * 130) + "doc.docx"
+                self.assertTrue(_win_fs_path(long_p).startswith("\\\\?\\C:\\"))
+                unc_p = "\\\\server\\share\\" + ("b\\" * 130) + "doc.docx"
+                self.assertTrue(_win_fs_path(unc_p).startswith("\\\\?\\UNC\\server\\share\\"))
+                self.assertEqual(_clean_imported_path('  "C:/Users/Test/报告.docx"  '), "C:\\Users\\Test\\报告.docx")
+
 
 class TestAdditionalFlows(unittest.TestCase):
     def test_clean_combo_and_filter_line_edit(self):
@@ -711,6 +748,37 @@ class TestAdditionalFlows(unittest.TestCase):
         from icons import make_icon
         for name in ("settings", "help", "play", "pin", "edit", "copy", "folder", "locate", "export", "import", "plus", "move", "open", "clear", "remove", "trash"):
             self.assertFalse(make_icon(name, "#DFE1E5", 16).isNull())
+
+    def test_missing_repair_start_dir_fallback_and_no_auto_open(self):
+        get_qapp()
+        with tempfile.TemporaryDirectory() as td:
+            with open(os.path.join(td, "portable.flag"), "w") as f:
+                f.write("1")
+            sub = os.path.join(td, "existing_parent")
+            os.makedirs(sub, exist_ok=True)
+            missing_deep = os.path.join(sub, "removed_a", "removed_b", "doc.docx")
+            self.assertEqual(WorkspaceManagerWindow._resolve_existing_start_dir(missing_deep), sub)
+
+            real_doc = os.path.join(sub, "doc_new.docx")
+            with open(real_doc, "w") as f:
+                f.write("ok")
+
+            win = WorkspaceManagerWindow(td)
+            win.repo.save_file_list(win.repo.ws_path("WS_Repair"), [missing_deep])
+            win.refresh_workspace_list()
+            win.current_ws_name = "WS_Repair"
+            win.on_ws_selected()
+
+            with patch("main.QFileDialog.getOpenFileName", return_value=(real_doc, "")) as mock_dlg, \
+                 patch("main.pb.open_file") as mock_open:
+                repaired = win._repair_missing_paths([missing_deep])
+                self.assertEqual(repaired, {missing_deep: real_doc})
+                # Starts file dialog from nearest existing parent directory
+                self.assertEqual(mock_dlg.call_args[0][2], sub)
+                # Must NOT launch/open the file when repairing list
+                mock_open.assert_not_called()
+            self.assertEqual([f.path for f in win.current_ws_files], [real_doc])
+            win.hotkey_mgr.unregister()
 
 
 if __name__ == "__main__":
