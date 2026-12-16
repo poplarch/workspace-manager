@@ -477,7 +477,7 @@ def show_help_dialog(parent: QWidget, repo: WorkspaceRepo, theme_name: str = "li
     copy_mod = "Option" if pb.is_macos() else "Ctrl"
     html = f"""
     <div style='font-size:13.5px; line-height:1.55; color:{t['text']};'>
-      <h3 style='margin:0 0 8px 0; color:{t['text_strong']};'>工作区管理器 Pro <span style='font-size:12px; color:{t['accent_text']}; font-weight:600;'>v{APP_VERSION}</span> — {pb.get_os_display_name()} 版</h3>
+      <h3 style='margin:0 0 8px 0; color:{t['text_strong']};'>工作区管理器 Pro <span style='font-size:12px; background-color:{t['badge_bg']}; color:{t['badge_text']}; padding:1px 7px; border-radius:8px; font-weight:600;'>v{APP_VERSION}</span> — {pb.get_os_display_name()} 版</h3>
       <div style='margin:0 0 10px 0; color:{t['text_sec']};'>
         <p style='margin:2px 0;'>• <b>工作区：</b>拖放或 {f('Ctrl+V')} 添加；拖到左侧工作区默认移动（按住 {copy_mod} 复制）</p>
         <p style='margin:2px 0;'>• <b>最近历史：</b>{hist_short}；拖起自动弹出工作区栏，{f('Ctrl+S')} 存为新工作区</p>
@@ -485,7 +485,7 @@ def show_help_dialog(parent: QWidget, repo: WorkspaceRepo, theme_name: str = "li
         <p style='margin:2px 0;'>• <b>主题热键：</b>GitHub 浅色 / IDEA 深色；全局热键 <b>{hk}</b> 可在「设置」按压录制</p>
       </div>
 
-      <h4 style='margin:12px 0 4px 0; color:{t['accent_text']};'>1. 全局与窗口控制</h4>
+      <h4 style='margin:12px 0 4px 0; color:{t['text_strong']};'>1. 全局与窗口控制</h4>
       <table cellspacing='0' cellpadding='0'>
         {row(hk, "全局唤醒 / 隐藏主窗口")}
         {row("Esc", f"优先清空当前过滤框；为空时{tray_desc}")}
@@ -494,7 +494,7 @@ def show_help_dialog(parent: QWidget, repo: WorkspaceRepo, theme_name: str = "li
         {row("F1", "打开使用帮助")}
       </table>
 
-      <h4 style='margin:12px 0 4px 0; color:{t['accent_text']};'>2. 导航与全键盘检索</h4>
+      <h4 style='margin:12px 0 4px 0; color:{t['text_strong']};'>2. 导航与全键盘检索</h4>
       <table cellspacing='0' cellpadding='0'>
         {row(tab_key, "切换「工作区管理 / 最近历史」")}
         {row(f("Ctrl+F"), "聚焦当前页过滤/搜索框")}
@@ -505,7 +505,7 @@ def show_help_dialog(parent: QWidget, repo: WorkspaceRepo, theme_name: str = "li
         {row("F5", "刷新当前列表")}
       </table>
 
-      <h4 style='margin:12px 0 4px 0; color:{t['accent_text']};'>3. 工作区与文件操作</h4>
+      <h4 style='margin:12px 0 4px 0; color:{t['text_strong']};'>3. 工作区与文件操作</h4>
       <table cellspacing='0' cellpadding='0'>
         {row("F2", f2_desc)}
         {row(add_key, "添加文件或文件夹到当前工作区")}
@@ -516,7 +516,7 @@ def show_help_dialog(parent: QWidget, repo: WorkspaceRepo, theme_name: str = "li
         {row(f("Ctrl+Z"), "撤销最近一次从工作区移除的文件")}
       </table>
 
-      <h4 style='margin:12px 0 4px 0; color:{t['accent_text']};'>4. 会话恢复与剪贴板</h4>
+      <h4 style='margin:12px 0 4px 0; color:{t['text_strong']};'>4. 会话恢复与剪贴板</h4>
       <table cellspacing='0' cellpadding='0'>
         {row(f("Ctrl+S"), "最近历史中将选中/过滤文件存为新工作区；工作区页保存列表")}
         {row(f("Ctrl+R"), "按分类限流恢复会话")}
@@ -526,7 +526,7 @@ def show_help_dialog(parent: QWidget, repo: WorkspaceRepo, theme_name: str = "li
         {row(f("Ctrl+V"), "粘贴路径/文件到当前工作区")}
       </table>
 
-      <h4 style='margin:12px 0 4px 0; color:{t['accent_text']};'>5. 过滤与搜索语法示例（默认只匹配文件名）</h4>
+      <h4 style='margin:12px 0 4px 0; color:{t['text_strong']};'>5. 过滤与搜索语法示例（默认只匹配文件名）</h4>
       <table cellspacing='0' cellpadding='0'>
         {row("tjbg / tijian", "拼音首字母或全拼匹配（如《体检报告.pdf》）")}
         {row("tj pdf", "空格表示「与」：文件名同时包含体检与 pdf")}

@@ -125,6 +125,14 @@ class WorkspaceManagerWindow(QMainWindow):
         self._theme_timer.timeout.connect(self._check_auto_theme_switch)
         self._theme_timer.start(15000)
 
+    def _schedule_once(self, ms: int, fn):
+        t = QTimer(self)
+        t.setSingleShot(True)
+        t.timeout.connect(fn)
+        t.timeout.connect(t.deleteLater)
+        t.start(ms)
+        return t
+
     def _current_theme(self) -> str:
         return resolve_effective_theme(
             str(self.repo.config.get("themeMode", "system")),
@@ -465,7 +473,6 @@ class WorkspaceManagerWindow(QMainWindow):
         self.btn_refresh_hist.clicked.connect(self.refresh_history_tab)
 
         self.btn_restore_sess = QPushButton("⚡ 恢复会话")
-        self.btn_restore_sess.setObjectName("PrimaryBtn")
         self.btn_restore_sess.setToolTip(f"按分类限流顺序恢复最近文档 ({pb.fmt_shortcut('Ctrl+R')})")
         self.btn_restore_sess.clicked.connect(self.restore_autosaved_session)
 
@@ -531,11 +538,11 @@ class WorkspaceManagerWindow(QMainWindow):
         if index == 0:
             self.btn_nav_ws.setChecked(True)
             self.left_card.setVisible(self._ws_sidebar_visible)
-            QTimer.singleShot(0, lambda: self._auto_fit_columns(self.ws_table))
+            self._schedule_once(0, lambda: self._auto_fit_columns(self.ws_table))
         else:
             self.btn_nav_hist.setChecked(True)
             self.left_card.setVisible(self._hist_sidebar_visible)
-            QTimer.singleShot(0, lambda: self._auto_fit_columns(self.hist_table))
+            self._schedule_once(0, lambda: self._auto_fit_columns(self.hist_table))
         self._update_window_title()
 
     def _update_window_title(self):
@@ -697,22 +704,27 @@ class WorkspaceManagerWindow(QMainWindow):
         return icon
 
     def _init_tray(self):
-        self.tray = QSystemTrayIcon(self)
         app_icon = self._build_app_icon()
         self.setWindowIcon(app_icon)
-        QApplication.instance().setWindowIcon(app_icon)
+        if QApplication.instance() is not None:
+            QApplication.instance().setWindowIcon(app_icon)
+        if QApplication.platformName() == "offscreen":
+            self.tray = None
+            return
+        self.tray = QSystemTrayIcon(self)
         self.tray.setIcon(self._build_tray_icon())
         self.tray.setToolTip("工作区管理器 Pro")
         self.tray.activated.connect(self._on_tray_activated)
         self.refresh_tray_menu()
-        if QApplication.platformName() != "offscreen":
-            self.tray.show()
+        self.tray.show()
 
     def _on_tray_activated(self, reason):
         if reason == QSystemTrayIcon.DoubleClick:
             self.toggle_main_window()
 
     def refresh_tray_menu(self):
+        if getattr(self, "tray", None) is None:
+            return
         menu = QMenu(self)
         hk = str(self.repo.config.get("globalHotkey", default_global_hotkey())).strip()
         hk_label = f" ({hk})" if hk and hk != "禁用" else ""
@@ -1042,7 +1054,7 @@ class WorkspaceManagerWindow(QMainWindow):
             and not self._force_quit
             and time.monotonic() >= getattr(self, "_suppress_reopen_until", 0.0)
         ):
-            QTimer.singleShot(0, self._bring_to_front)
+            self._schedule_once(0, self._bring_to_front)
         if event.type() == QEvent.KeyPress and self.isActiveWindow():
             clean_mods = event.modifiers() & ~Qt.KeypadModifier
             key = event.key()
@@ -1637,7 +1649,7 @@ class WorkspaceManagerWindow(QMainWindow):
             self._ws_sidebar_visible = vis
         else:
             self._hist_sidebar_visible = vis
-            QTimer.singleShot(0, lambda: self._auto_fit_columns(self.hist_table))
+            self._schedule_once(0, lambda: self._auto_fit_columns(self.hist_table))
 
     def _on_hist_drag_state(self, active: bool):
         if active:
@@ -1648,7 +1660,7 @@ class WorkspaceManagerWindow(QMainWindow):
         else:
             if getattr(self, "_auto_opened_hist_sidebar", False):
                 self._auto_opened_hist_sidebar = False
-                QTimer.singleShot(180, self._collapse_auto_hist_sidebar)
+                self._schedule_once(180, self._collapse_auto_hist_sidebar)
 
     def _collapse_auto_hist_sidebar(self):
         if self.pages.currentIndex() == 1 and not self._hist_sidebar_visible:
@@ -2110,16 +2122,23 @@ class WorkspaceManagerWindow(QMainWindow):
         if not self.repo.config.get("minimizeOnClose", True):
             self._force_quit = True
         if self._force_quit or not event.spontaneous() or QApplication.closingDown():
+            for timer in self.findChildren(QTimer):
+                timer.stop()
+            app = QApplication.instance()
+            if app is not None:
+                app.removeEventFilter(self)
             self.hotkey_mgr.unregister()
+            if getattr(self, "tray", None) is not None:
+                self.tray.hide()
             event.accept()
             return
         event.ignore()
         self._hide_to_background()
-        if not self._tray_notified and self.tray.isVisible():
-            QTimer.singleShot(300, self._show_tray_background_notice)
+        if not self._tray_notified and getattr(self, "tray", None) is not None and self.tray.isVisible():
+            self._schedule_once(300, self._show_tray_background_notice)
 
     def _show_tray_background_notice(self):
-        if self._force_quit or self._tray_notified or not self.tray.isVisible() or QApplication.closingDown() or self.isVisible():
+        if self._force_quit or self._tray_notified or getattr(self, "tray", None) is None or not self.tray.isVisible() or QApplication.closingDown() or self.isVisible():
             return
         hk = str(self.repo.config.get("globalHotkey", default_global_hotkey()))
         hint = f"按 {hk} 或双击托盘图标可随时唤醒" if hk and hk != "禁用" else "双击托盘图标可随时唤醒"

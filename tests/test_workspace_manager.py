@@ -53,6 +53,17 @@ def get_qapp():
     return _APP
 
 
+def _cleanup_window(win):
+    if win is None:
+        return
+    win._force_quit = True
+    win.close()
+    win.deleteLater()
+    app = QApplication.instance()
+    if app is not None:
+        app.processEvents()
+
+
 class TestCore(unittest.TestCase):
     def test_format_size(self):
         self.assertEqual(format_size(512), "512 B")
@@ -198,7 +209,7 @@ class TestUIAndInteractions(unittest.TestCase):
             dlg.apply()
             self.assertTrue(win.repo.config["hideAfterLaunch"])
             self.assertFalse(win.repo.config["minimizeOnClose"])
-            win.hotkey_mgr.unregister()
+            _cleanup_window(win)
 
     def test_drop_table_delete_and_enter(self):
         deleted, opened = [], []
@@ -499,7 +510,7 @@ class TestUIAndInteractions(unittest.TestCase):
             win.move_ws_rows(up=False)
             self.assertEqual(sorted(idx.row() for idx in win.ws_table.selectionModel().selectedRows()), [1, 2])
             self.assertEqual([e.path for e in win.current_ws_files], [files[0], files[2], files[3], files[1]])
-            win.hotkey_mgr.unregister()
+            _cleanup_window(win)
 
     def test_table_and_list_shortcuts(self):
         get_qapp()
@@ -777,13 +788,7 @@ class TestAdditionalFlows(unittest.TestCase):
                 if win.ws_list.item(i).data(Qt.UserRole) == "WS_HistTarget"
             ]
             self.assertEqual(found_after_clear, [0])
-
-            win.hide()
-            win._resize_save_timer.stop()
-            win.deleteLater()
-            QApplication.processEvents()
-
-            win.hotkey_mgr.unregister()
+            _cleanup_window(win)
 
     def test_workspace_pin_rename_and_icons(self):
         with tempfile.TemporaryDirectory() as td:
@@ -833,7 +838,7 @@ class TestAdditionalFlows(unittest.TestCase):
                 # Must NOT launch/open the file when repairing list
                 mock_open.assert_not_called()
             self.assertEqual([f.path for f in win.current_ws_files], [real_doc])
-            win.hotkey_mgr.unregister()
+            _cleanup_window(win)
 
     def test_undo_remove_and_default_hotkey_and_hist_col_width(self):
         with patch.object(sys, "platform", "win32"):
@@ -892,11 +897,7 @@ class TestAdditionalFlows(unittest.TestCase):
             win._hide_to_background()
             self.assertFalse(win.isVisible())
             self.assertGreater(getattr(win, "_suppress_reopen_until", 0.0), 0.0)
-
-            win._resize_save_timer.stop()
-            win.hotkey_mgr.unregister()
-            win.deleteLater()
-            QApplication.processEvents()
+            _cleanup_window(win)
 
     def test_logging_levels_and_modular_ui_imports(self):
         from ui.widgets import (

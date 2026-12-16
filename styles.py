@@ -30,6 +30,7 @@ GITHUB_LIGHT: Dict[str, str] = {
     "accent_tint": "#DDF4FF",
     "accent_tint_inactive": "#EBF5FF",
     "accent_text": "#0550AE",
+    "focus_border": "#54AEFF",
     "sel_bg": "#EAECEF",
     "sel_bg_inactive": "#F3F4F6",
     "badge_bg": "#F3F4F6",
@@ -65,6 +66,7 @@ IDEA_DARK: Dict[str, str] = {
     "accent_tint": "#2E436E",
     "accent_tint_inactive": "#263554",
     "accent_text": "#8AB4F8",
+    "focus_border": "#568AF2",
     "sel_bg": "#35373B",
     "sel_bg_inactive": "#2E3034",
     "badge_bg": "#35373B",
@@ -193,7 +195,7 @@ QLineEdit#InlineFilter {{
 
 QLineEdit#InlineFilter:focus {{
     background-color: {t['bg_card']};
-    border: 1.5px solid {t['accent']};
+    border: 1px solid {t['focus_border']};
 }}
 
 /* Sidebar List */
@@ -216,14 +218,14 @@ QListWidget::item:hover {{
 }}
 
 QListWidget::item:selected {{
-    background-color: {t['accent_tint']};
-    color: {t['accent_text']};
+    background-color: {t['sel_bg']};
+    color: {t['text_strong']};
     font-weight: 600;
 }}
 
 QListWidget::item:selected:!active {{
-    background-color: {t['accent_tint_inactive']};
-    color: {t['accent_text']};
+    background-color: {t['sel_bg_inactive']};
+    color: {t['text_strong']};
     font-weight: 600;
 }}
 
@@ -279,7 +281,7 @@ QLineEdit {{
 }}
 
 QLineEdit:focus {{
-    border: 1.5px solid {t['accent']};
+    border: 1px solid {t['focus_border']};
 }}
 
 /* Buttons */
@@ -405,7 +407,7 @@ QComboBox::down-arrow {{
 }}
 
 QComboBox:focus {{
-    border: 1.5px solid {t['accent']};
+    border: 1px solid {t['focus_border']};
 }}
 
 QComboBox QAbstractItemView {{
@@ -428,7 +430,7 @@ QComboBox QAbstractItemView::item {{
 QLabel#GroupTitle {{
     font-size: {max(12, font_size - 1)}px;
     font-weight: 600;
-    color: {t['accent_text']};
+    color: {t['text_strong']};
     padding-left: 2px;
 }}
 
