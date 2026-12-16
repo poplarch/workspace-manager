@@ -126,6 +126,16 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python -m unittest discover -s tests -v
 
+      - name: Build offline UOS v20 binary (glibc 2.28)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/work" -w /work quay.io/pypa/manylinux_2_28_x86_64 bash -c '
+            /opt/python/cp311-cp311/bin/pip install --no-cache-dir -r requirements.txt pyinstaller &&
+            /opt/python/cp311-cp311/bin/pyinstaller --noconfirm --onedir --windowed \
+              --name "workspace-manager-pro" \
+              --add-data "assets/app_icon.png:assets" \
+              main.py
+          '
+
       - name: Build UOS v20 .deb package
         run: |
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
