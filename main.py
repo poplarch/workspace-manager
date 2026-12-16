@@ -5,7 +5,7 @@ import time
 from typing import List, Dict
 
 from PyQt5.QtCore import Qt, QUrl, QTimer, QMimeData, QFileInfo, QRectF, QPointF, QPoint, QModelIndex, QItemSelectionModel, QSize, QEvent, pyqtSignal
-from PyQt5.QtGui import QKeySequence, QColor, QIcon, QPixmap, QPainter, QLinearGradient, QBrush, QPen, QDrag, QFont
+from PyQt5.QtGui import QKeySequence, QColor, QIcon, QPixmap, QPainter, QLinearGradient, QBrush, QPen, QDrag, QFont, QCursor
 from PyQt5.QtNetwork import QLocalServer, QLocalSocket
 from PyQt5.QtWidgets import (
     QApplication,

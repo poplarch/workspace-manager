@@ -828,6 +828,13 @@ class TestAdditionalFlows(unittest.TestCase):
             win._auto_fit_columns(win.hist_table)
             self.assertGreater(win.hist_table.columnWidth(1), 220)
             win.hide()
+
+            # Centering dialog when parent is hidden (e.g., opened from tray menu) must not crash
+            from main import SettingsDialog, _center_dialog_on_parent
+            sd = SettingsDialog(win.repo, os.path.join(td, "main.py"), win)
+            _center_dialog_on_parent(sd, win)
+            sd.close()
+
             win._resize_save_timer.stop()
             win.hotkey_mgr.unregister()
             win.deleteLater()
