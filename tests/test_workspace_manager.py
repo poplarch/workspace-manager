@@ -255,7 +255,7 @@ class TestUIAndInteractions(unittest.TestCase):
             selected_rows = [idx.row() for idx in win.ws_table.selectionModel().selectedRows()]
             self.assertEqual(selected_rows, [1])
             self.assertIn("已存在于工作区中", win.statusBar().currentMessage())
-            win.hotkey_mgr.unregister()
+            _cleanup_window(win)
 
     def test_move_rows_blocked_when_filtered(self):
         with tempfile.TemporaryDirectory() as td:
@@ -274,7 +274,7 @@ class TestUIAndInteractions(unittest.TestCase):
             win.move_ws_rows(up=False)
             self.assertEqual(len(win.current_ws_files), before_count)
             self.assertIn("过滤状态下暂不支持调整顺序", win.statusBar().currentMessage())
-            win.hotkey_mgr.unregister()
+            _cleanup_window(win)
 
     def test_drag_reorder_and_drop_to_workspace(self):
         with tempfile.TemporaryDirectory() as td:
@@ -319,7 +319,7 @@ class TestUIAndInteractions(unittest.TestCase):
             # On disk, A > B recency order is preserved for next launch / F5
             ws_names = [n for n, _, _ in win.repo.list_workspaces()]
             self.assertLess(ws_names.index(win.current_ws_name), ws_names.index("WS_Target"))
-            win.hotkey_mgr.unregister()
+            _cleanup_window(win)
 
     def test_preserve_multiselection_on_modifier_press_and_copy_modifier(self):
         get_qapp()
@@ -393,7 +393,7 @@ class TestUIAndInteractions(unittest.TestCase):
             self.assertIn("WS_Other", updated_ws)
             self.assertEqual([e.path for e in win.current_ws_files], [keep_file])
             self.assertEqual(win.repo.load_file_list(win.repo.ws_path("WS_Other")), [keep_file])
-            win.hotkey_mgr.unregister()
+            _cleanup_window(win)
 
     def test_sort_preview_and_keyboard_filter_flow(self):
         get_qapp()
@@ -447,7 +447,7 @@ class TestUIAndInteractions(unittest.TestCase):
                     break
             self.assertEqual(win.ws_filter_edit.text(), "")
             self.assertEqual([idx.row() for idx in win.ws_table.selectionModel().selectedRows()], [0])
-            win.hotkey_mgr.unregister()
+            _cleanup_window(win)
 
     def test_window_size_preserved_across_hide_and_bring_to_front(self):
         get_qapp()
@@ -468,10 +468,7 @@ class TestUIAndInteractions(unittest.TestCase):
             self.assertEqual(win.repo.config["winW"], 1360)
             self.assertEqual(win.repo.config["winH"], 860)
             self.assertGreaterEqual(win.repo.config["sidebarWidth"], 300)
-            win.hide()
-            win._resize_save_timer.stop()
-            win.hotkey_mgr.unregister()
-            win.deleteLater()
+            _cleanup_window(win)
 
             # New window instance restores saved sidebarWidth
             win2 = WorkspaceManagerWindow(td)
@@ -479,10 +476,7 @@ class TestUIAndInteractions(unittest.TestCase):
             QApplication.processEvents()
             self.assertGreaterEqual(win2.repo.config["sidebarWidth"], 300)
             self.assertAlmostEqual(win2.splitter.sizes()[0], win2.repo.config["sidebarWidth"], delta=12)
-            win2.hide()
-            win2._resize_save_timer.stop()
-            win2.hotkey_mgr.unregister()
-            win2.deleteLater()
+            _cleanup_window(win2)
             QApplication.processEvents()
 
     def test_version_and_changelog_entries(self):
@@ -590,8 +584,7 @@ class TestUIAndInteractions(unittest.TestCase):
             win._tray_notified = False
             win._show_tray_background_notice()
             self.assertFalse(win._tray_notified)
-            win.hide()
-            win.hotkey_mgr.unregister()
+            _cleanup_window(win)
 
     def test_theme_modes_schedule_and_idea_dark_github_light(self):
         self.assertEqual(resolve_effective_theme("light", 19, 7), "light")
@@ -627,7 +620,7 @@ class TestUIAndInteractions(unittest.TestCase):
             self.assertEqual(repo2.config["themeMode"], "schedule")
             self.assertEqual(repo2.config["darkStartHour"], 20)
             self.assertEqual(repo2.config["darkEndHour"], 6)
-            win.hotkey_mgr.unregister()
+            _cleanup_window(win)
 
 
 class TestCrossPlatformParity(unittest.TestCase):
