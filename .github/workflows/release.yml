@@ -146,11 +146,12 @@ jobs:
               fi
             done &&
             git clone --depth 1 https://github.com/fcitx/fcitx-qt5.git /tmp/fcitx-qt5 &&
-            cmake -S /tmp/fcitx-qt5 -B /tmp/fcitx-qt5/build -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENABLE_LIBRARY=OFF -DENABLE_QT6=OFF -DCMAKE_BUILD_TYPE=Release &&
-            cmake --build /tmp/fcitx-qt5/build -j"$(nproc)" &&
+            LD_LIBRARY_PATH="$PYQT_QT_LIB:${LD_LIBRARY_PATH:-}" cmake -S /tmp/fcitx-qt5 -B /tmp/fcitx-qt5/build -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENABLE_LIBRARY=OFF -DENABLE_QT6=OFF -DCMAKE_BUILD_TYPE=Release &&
+            LD_LIBRARY_PATH="$PYQT_QT_LIB:${LD_LIBRARY_PATH:-}" cmake --build /tmp/fcitx-qt5/build -j"$(nproc)" &&
             FCITX_PLUGIN="$(find /tmp/fcitx-qt5/build -name libfcitxplatforminputcontextplugin.so | head -n 1)" &&
             echo "Built fcitx plugin: $FCITX_PLUGIN" &&
             test -f "$FCITX_PLUGIN" &&
+            LD_LIBRARY_PATH="$PYQT_QT_LIB:${LD_LIBRARY_PATH:-}" ldd "$FCITX_PLUGIN" &&
             /tmp/venv/bin/pyinstaller --noconfirm --onedir --windowed \
               --name "workspace-manager-pro" \
               --collect-submodules pynput \
