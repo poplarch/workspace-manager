@@ -580,9 +580,9 @@ def show_help_dialog(parent: QWidget, repo: WorkspaceRepo, theme_name: str = "li
     <div style='font-size:13.5px; line-height:1.55; color:{t['text']};'>
       <h3 style='margin:0 0 8px 0; color:{t['text_strong']};'>工作区管理器 Pro <span style='font-size:12px; background-color:{t['badge_bg']}; color:{t['badge_text']}; padding:1px 7px; border-radius:8px; font-weight:600;'>v{APP_VERSION}</span> — {pb.get_os_display_name()} 版</h3>
       <div style='margin:0 0 10px 0; color:{t['text_sec']};'>
-        <p style='margin:2px 0;'>• <b>工作区：</b>拖放或 {f('Ctrl+V')} 添加；拖到左侧工作区默认移动（按住 {copy_mod} 复制）</p>
+        <p style='margin:2px 0;'>• <b>工作区：</b>左侧支持拖动调序与置顶；文件拖放或 {f('Ctrl+V')} 添加，拖到左侧默认移动（按住 {copy_mod} 复制），右键可编辑备注</p>
         <p style='margin:2px 0;'>• <b>最近历史：</b>{hist_short}；拖起自动弹出工作区栏，{f('Ctrl+S')} 存为新工作区</p>
-        <p style='margin:2px 0;'>• <b>极速过滤：</b>列表内直接打字，支持全拼/首字母（空格 与、| 或、! 排除）</p>
+        <p style='margin:2px 0;'>• <b>极速过滤：</b>列表内直接打字，支持全拼/首字母、备注检索（空格 与、| 或、! 排除、ext: 扩展名）</p>
         <p style='margin:2px 0;'>• <b>主题热键：</b>GitHub 浅色 / IDEA 深色；全局热键 <b>{hk}</b> 可在「设置」按压录制</p>
       </div>
 

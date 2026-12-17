@@ -1003,6 +1003,7 @@ class WorkspaceManagerWindow(QMainWindow):
             self.ws_missing_badge.setVisible(False)
 
         if total == 0:
+            self.empty_zone.set_no_workspace_mode(not bool(self.current_ws_name))
             self.ws_content_stack.setCurrentIndex(1)
         else:
             kw = self.ws_filter_edit.text().strip() if hasattr(self, "ws_filter_edit") else ""
@@ -1214,6 +1215,7 @@ class WorkspaceManagerWindow(QMainWindow):
             QMessageBox.No,
         ) != QMessageBox.Yes:
             return
+        old_row = self.ws_list.currentRow()
         for n in names:
             p = self.repo.ws_path(n)
             if os.path.exists(p):
@@ -1222,8 +1224,14 @@ class WorkspaceManagerWindow(QMainWindow):
             self.repo.remove_workspace_order(n)
         self.current_ws_name = ""
         self.current_ws_files = []
-        self._refresh_ws_view()
         self.refresh_workspace_list()
+        if self.ws_list.count() > 0:
+            target_row = min(max(0, old_row), self.ws_list.count() - 1)
+            self.ws_list.setCurrentRow(target_row)
+            self.on_ws_selected()
+        else:
+            self._refresh_ws_view()
+            self._update_window_title()
 
     def on_reorder_workspaces(self, ordered_names: List[str]):
         self.repo.set_workspace_order(ordered_names)

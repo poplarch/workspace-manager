@@ -865,6 +865,21 @@ class TestAdditionalFlows(unittest.TestCase):
             win.on_reorder_workspaces(["WS1", "WS4", "WS3", "WS2"])
             self.assertEqual([win.ws_list.item(i).data(Qt.UserRole) for i in range(win.ws_list.count())], ["WS1", "WS4", "WS3", "WS2"])
             self.assertEqual(win.repo.config["workspaceOrder"], ["WS1", "WS4", "WS3", "WS2"])
+
+            # Deleting one workspace auto-selects the next remaining workspace
+            win.ws_list.setCurrentRow(0)
+            with patch("main.QMessageBox.question", return_value=QMessageBox.Yes):
+                win.delete_selected_workspaces()
+            self.assertEqual(win.current_ws_name, "WS4")
+            self.assertFalse(win.empty_zone.btn_add.isHidden())
+
+            # Deleting all remaining workspaces shows "暂无工作区" and hides "选择文件添加"
+            win.ws_list.selectAll()
+            with patch("main.QMessageBox.question", return_value=QMessageBox.Yes):
+                win.delete_selected_workspaces()
+            self.assertEqual(win.current_ws_name, "")
+            self.assertEqual(win.empty_zone.title_lbl.text(), "暂无工作区")
+            self.assertTrue(win.empty_zone.btn_add.isHidden())
             _cleanup_window(win)
 
     def test_missing_repair_start_dir_fallback_and_no_auto_open(self):

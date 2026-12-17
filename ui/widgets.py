@@ -805,27 +805,40 @@ class EmptyDropZone(QFrame):
         layout.setAlignment(Qt.AlignCenter)
         layout.setSpacing(10)
 
-        title = QLabel("工作区暂无文件")
-        title.setObjectName("EmptyTitle")
-        title.setAlignment(Qt.AlignCenter)
+        self.title_lbl = QLabel("工作区暂无文件")
+        self.title_lbl.setObjectName("EmptyTitle")
+        self.title_lbl.setAlignment(Qt.AlignCenter)
 
-        sub = QLabel(
+        self._default_sub = (
             f"将文件或文件夹直接拖放到此处，或按 {pb.fmt_shortcut('Ctrl+O')} 添加 / "
             f"{pb.fmt_shortcut('Ctrl+V')} 粘贴路径"
         )
-        sub.setObjectName("EmptySub")
-        sub.setAlignment(Qt.AlignCenter)
+        self.sub_lbl = QLabel(self._default_sub)
+        self.sub_lbl.setObjectName("EmptySub")
+        self.sub_lbl.setAlignment(Qt.AlignCenter)
 
-        btn = QPushButton("选择文件添加")
-        btn.setObjectName("PrimaryBtn")
-        btn.setFixedWidth(140)
+        self.btn_add = QPushButton("选择文件添加")
+        self.btn_add.setObjectName("PrimaryBtn")
+        self.btn_add.setFixedWidth(140)
         if on_browse:
-            btn.clicked.connect(on_browse)
+            self.btn_add.clicked.connect(on_browse)
 
-        layout.addWidget(title)
-        layout.addWidget(sub)
+        layout.addWidget(self.title_lbl)
+        layout.addWidget(self.sub_lbl)
         layout.addSpacing(4)
-        layout.addWidget(btn, alignment=Qt.AlignCenter)
+        layout.addWidget(self.btn_add, alignment=Qt.AlignCenter)
+
+    def set_no_workspace_mode(self, no_ws: bool):
+        if no_ws:
+            self.title_lbl.setText("暂无工作区")
+            self.sub_lbl.setText("请先在左下角输入名称并点击「新建」，或右键导入工作区")
+            self.btn_add.setVisible(False)
+            self.setAcceptDrops(False)
+        else:
+            self.title_lbl.setText("工作区暂无文件")
+            self.sub_lbl.setText(self._default_sub)
+            self.btn_add.setVisible(True)
+            self.setAcceptDrops(True)
 
     def dragEnterEvent(self, event):
         if event.mimeData().hasUrls():
