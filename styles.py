@@ -262,7 +262,7 @@ QHeaderView::section {{
     color: {t['text_sec']};
     font-weight: 600;
     font-size: {max(12, font_size - 1)}px;
-    padding: 7px 8px;
+    padding: 7px 10px;
     border: none;
     border-bottom: 1px solid {t['border_light']};
 }}

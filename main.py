@@ -65,6 +65,7 @@ from icons import make_icon, make_file_type_icon
 from ui.widgets import (
     NumericTableItem,
     FileNameNoteDelegate,
+    AlignedCellDelegate,
     _MIME_WS_ROWS,
     _is_copy_drag,
     FilterLineEdit,
@@ -577,7 +578,7 @@ class WorkspaceManagerWindow(QMainWindow):
             Qt.AlignCenter,
             Qt.AlignLeft | Qt.AlignVCenter,
             Qt.AlignRight | Qt.AlignVCenter,
-            Qt.AlignLeft | Qt.AlignVCenter,
+            Qt.AlignCenter,
             Qt.AlignLeft | Qt.AlignVCenter,
         )
         for col_idx, align in enumerate(header_aligns):
@@ -605,6 +606,10 @@ class WorkspaceManagerWindow(QMainWindow):
         header.setSectionResizeMode(4, QHeaderView.Stretch)
         header.setStretchLastSection(True)
         table.setItemDelegateForColumn(1, FileNameNoteDelegate(table))
+        cell_delegate = AlignedCellDelegate(table)
+        table.setItemDelegateForColumn(2, cell_delegate)
+        table.setItemDelegateForColumn(3, cell_delegate)
+        table.setItemDelegateForColumn(4, cell_delegate)
 
     def _init_shortcuts(self):
         QShortcut(QKeySequence("Ctrl+F"), self, self.focus_search)
@@ -1061,6 +1066,7 @@ class WorkspaceManagerWindow(QMainWindow):
             size_item.setToolTip(row_tip)
 
             time_item = NumericTableItem(entry.time_str, entry.mtime)
+            time_item.setTextAlignment(Qt.AlignCenter)
             time_item.setForeground(missing_color if not entry.exists else secondary_color)
             time_item.setToolTip(row_tip)
 

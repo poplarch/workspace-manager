@@ -85,8 +85,8 @@ class FileNameNoteDelegate(QStyledItemDelegate):
         t = get_theme_tokens(self.theme)
         is_selected = bool(option.state & QStyle.State_Selected)
 
-        # Match QTableWidget::item { padding: 6px 8px } & QHeaderView::section { padding: 7px 8px }
-        rect = option.rect.adjusted(8, 0, -8, 0)
+        # Match QHeaderView::section { padding: 7px 10px } for exact column header alignment
+        rect = option.rect.adjusted(10, 0, -10, 0)
         text_color = fg_brush.color() if isinstance(fg_brush, QBrush) else opt.palette.color(QPalette.Text)
 
         if not note:
@@ -146,6 +146,34 @@ class FileNameNoteDelegate(QStyledItemDelegate):
             Qt.AlignCenter,
             pill_text,
         )
+        painter.restore()
+
+
+class AlignedCellDelegate(QStyledItemDelegate):
+    """Paints plain table cells with exact 10px horizontal inset matching QHeaderView::section."""
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex):
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        text = opt.text
+        fg_brush = index.data(Qt.ForegroundRole)
+        align = index.data(Qt.TextAlignmentRole)
+        if align is None:
+            align = Qt.AlignLeft | Qt.AlignVCenter
+        widget = opt.widget
+        style = widget.style() if widget is not None else QApplication.style()
+
+        opt.text = ""
+        style.drawControl(QStyle.CE_ItemViewItem, opt, painter, widget)
+
+        painter.save()
+        rect = option.rect.adjusted(10, 0, -10, 0)
+        painter.setFont(opt.font)
+        fm = painter.fontMetrics()
+        elided = fm.elidedText(text, Qt.ElideMiddle, max(16, rect.width()))
+        text_color = fg_brush.color() if isinstance(fg_brush, QBrush) else opt.palette.color(QPalette.Text)
+        painter.setPen(text_color)
+        painter.drawText(QRectF(rect), int(align), elided)
         painter.restore()
 
 
