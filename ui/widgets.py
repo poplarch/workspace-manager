@@ -70,19 +70,12 @@ class FileNameNoteDelegate(QStyledItemDelegate):
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex):
         note = index.data(Qt.UserRole + 10) or ""
-        if not note:
-            super().paint(painter, option, index)
-            return
-
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
         text = opt.text
         fg_brush = index.data(Qt.ForegroundRole)
         widget = opt.widget
         style = widget.style() if widget is not None else QApplication.style()
-        text_rect = style.subElementRect(QStyle.SE_ItemViewItemText, opt, widget)
-        if not text_rect.isValid() or text_rect.width() <= 0:
-            text_rect = option.rect.adjusted(12, 0, -12, 0)
 
         opt.text = ""
         style.drawControl(QStyle.CE_ItemViewItem, opt, painter, widget)
@@ -92,33 +85,49 @@ class FileNameNoteDelegate(QStyledItemDelegate):
         t = get_theme_tokens(self.theme)
         is_selected = bool(option.state & QStyle.State_Selected)
 
+        # Match QTableWidget::item { padding: 6px 8px } & QHeaderView::section { padding: 7px 8px }
+        rect = option.rect.adjusted(8, 0, -8, 0)
+        text_color = fg_brush.color() if isinstance(fg_brush, QBrush) else opt.palette.color(QPalette.Text)
+
+        if not note:
+            painter.setFont(opt.font)
+            nfm = painter.fontMetrics()
+            elided_name = nfm.elidedText(text, Qt.ElideMiddle, max(20, rect.width()))
+            painter.setPen(text_color)
+            painter.drawText(
+                QRectF(rect.left(), rect.top(), rect.width(), rect.height()),
+                Qt.AlignVCenter | Qt.AlignLeft,
+                elided_name,
+            )
+            painter.restore()
+            return
+
         pill_font = QFont(opt.font)
         base_px = pill_font.pixelSize() if pill_font.pixelSize() > 0 else 13
         pill_font.setPixelSize(max(10, base_px - 2))
         painter.setFont(pill_font)
         pfm = painter.fontMetrics()
-        max_pill_w = min(130, max(44, int(text_rect.width() * 0.36)))
+        max_pill_w = min(130, max(44, int(rect.width() * 0.36)))
         pill_text = pfm.elidedText(str(note), Qt.ElideRight, max_pill_w - 12)
         pill_w = pfm.horizontalAdvance(pill_text) + 12
-        pill_h = min(20, max(16, text_rect.height() - 10))
-        gap = 8
+        pill_h = min(20, max(16, rect.height() - 10))
+        gap = 10
 
-        name_avail = max(36, text_rect.width() - pill_w - gap)
+        name_avail = max(36, rect.width() - pill_w - gap)
         painter.setFont(opt.font)
         nfm = painter.fontMetrics()
         elided_name = nfm.elidedText(text, Qt.ElideMiddle, name_avail)
-        drawn_name_w = min(name_avail, nfm.horizontalAdvance(elided_name))
 
-        text_color = fg_brush.color() if isinstance(fg_brush, QBrush) else opt.palette.color(QPalette.Text)
         painter.setPen(text_color)
         painter.drawText(
-            QRectF(text_rect.left(), text_rect.top(), name_avail, text_rect.height()),
+            QRectF(rect.left(), rect.top(), name_avail, rect.height()),
             Qt.AlignVCenter | Qt.AlignLeft,
             elided_name,
         )
 
-        pill_x = text_rect.left() + drawn_name_w + gap
-        pill_y = text_rect.center().y() - pill_h / 2.0
+        # Right-align note pill inside column 1 (mirrors sidebar count alignment, never collides with filename)
+        pill_x = rect.right() - pill_w
+        pill_y = rect.center().y() - pill_h / 2.0
         if is_selected:
             pill_bg = "#43454A" if self.theme == "dark" else "#FFFFFF"
             pill_fg = t["text"] if self.theme == "dark" else t["badge_text"]

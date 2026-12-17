@@ -573,6 +573,17 @@ class WorkspaceManagerWindow(QMainWindow):
     def _setup_file_table(self, table: QTableWidget):
         table.setColumnCount(5)
         table.setHorizontalHeaderLabels(["类型", "文件名", "大小", "修改时间", "路径"])
+        header_aligns = (
+            Qt.AlignCenter,
+            Qt.AlignLeft | Qt.AlignVCenter,
+            Qt.AlignRight | Qt.AlignVCenter,
+            Qt.AlignLeft | Qt.AlignVCenter,
+            Qt.AlignLeft | Qt.AlignVCenter,
+        )
+        for col_idx, align in enumerate(header_aligns):
+            h_item = table.horizontalHeaderItem(col_idx)
+            if h_item is not None:
+                h_item.setTextAlignment(align)
         table.setSelectionBehavior(QAbstractItemView.SelectRows)
         table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         table.setEditTriggers(QAbstractItemView.NoEditTriggers)
