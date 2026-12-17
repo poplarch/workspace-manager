@@ -64,7 +64,7 @@ class FileNameNoteDelegate(QStyledItemDelegate):
             base_px = pill_font.pixelSize() if pill_font.pixelSize() > 0 else 13
             pill_font.setPixelSize(max(10, base_px - 2))
             pfm = QApplication.fontMetrics() if hasattr(QApplication, "fontMetrics") else option.fontMetrics
-            extra_w = min(130, pfm.horizontalAdvance(str(note)) + 14) + 10
+            extra_w = min(84, pfm.horizontalAdvance(str(note)) + 14) + 8
             sz.setWidth(sz.width() + extra_w)
         return sz
 
@@ -107,7 +107,7 @@ class FileNameNoteDelegate(QStyledItemDelegate):
         pill_font.setPixelSize(max(10, base_px - 2))
         painter.setFont(pill_font)
         pfm = painter.fontMetrics()
-        max_pill_w = min(130, max(44, int(rect.width() * 0.36)))
+        max_pill_w = min(96, max(44, int(rect.width() * 0.30)))
         pill_text = pfm.elidedText(str(note), Qt.ElideRight, max_pill_w - 12)
         pill_w = pfm.horizontalAdvance(pill_text) + 12
         pill_h = min(20, max(16, rect.height() - 10))

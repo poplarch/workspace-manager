@@ -1090,8 +1090,8 @@ class WorkspaceManagerWindow(QMainWindow):
         table.resizeColumnToContents(3)
 
         vp_w = table.viewport().width()
-        max_name_w = max(260, int(vp_w * 0.45)) if vp_w > 200 else 420
-        name_w = max(160, min(table.columnWidth(1) + 20, max_name_w))
+        max_name_w = min(310, max(210, int(vp_w * 0.34))) if vp_w > 200 else 300
+        name_w = max(160, min(table.columnWidth(1) + 16, max_name_w))
         size_w = max(76, table.columnWidth(2) + 16)
         time_w = max(155, table.columnWidth(3) + 16)
 
