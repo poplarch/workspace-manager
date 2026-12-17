@@ -1983,14 +1983,10 @@ class WorkspaceManagerWindow(QMainWindow):
         menu.addAction(make_icon("pin", ic), "取消置顶" if is_pinned else "置顶工作区", self.toggle_pin_current_workspace)
         menu.addAction(make_icon("edit", ic), f"重命名 ({pb.fmt_shortcut('F2')})", self.rename_current_workspace)
         menu.addAction(make_icon("copy", ic), "复制工作区", self.duplicate_current_workspace)
-        menu.addAction(make_icon("sort", ic), "按最近修改排序", self.sort_workspaces_by_recent)
         menu.addSeparator()
         menu.addAction(make_icon("export", ic), "导出工作区...", self.export_current_workspace)
-        menu.addAction(make_icon("import", ic), "导入工作区...", self.import_workspace)
-        menu.addAction(make_icon("folder", ic), "打开工作区数据目录", lambda: pb.open_file(self.repo.session_dir))
         menu.addSeparator()
         menu.addAction(make_icon("clear", ic), "清空工作区", self.clear_current_workspace)
-        menu.addSeparator()
         menu.addAction(make_icon("trash", dc), "删除工作区", self.delete_selected_workspaces)
         menu.exec_(self.ws_list.viewport().mapToGlobal(pos))
 
@@ -2040,12 +2036,17 @@ class WorkspaceManagerWindow(QMainWindow):
         menu = QMenu(self)
         t = get_theme_tokens(getattr(self, "_applied_theme", "light"))
         ic, dc = t["icon"], t["danger"]
+        if self.ws_table.itemAt(pos) is None:
+            menu.addAction(make_icon("plus", ic), f"添加文件... ({pb.fmt_shortcut('Ctrl+O')})", self.browse_and_add_files)
+            if not pb.is_macos():
+                menu.addAction(make_icon("folder", ic), "添加文件夹...", self.browse_and_add_folder)
+            menu.addAction(make_icon("copy", ic), f"粘贴路径/文件 ({pb.fmt_shortcut('Ctrl+V')})", self.paste_files_to_workspace)
+            menu.exec_(self.ws_table.viewport().mapToGlobal(pos))
+            return
+
         menu.addAction(make_icon("open", ic), "打开选中文件", self.open_selected_ws_files)
-        menu.addAction(make_icon("open", ic), "快速预览 (Space)", lambda: self.preview_selected_file(self.ws_table))
         menu.addAction(make_icon("locate", ic), f"{pb.get_reveal_action_label()} ({pb.fmt_shortcut('Ctrl+Return')})", self.open_selected_folders)
         menu.addAction(make_icon("edit", ic), f"重命名磁盘原文件 ({pb.fmt_shortcut('F2')})", self.rename_disk_file)
-        if not pb.is_macos():
-            menu.addAction(make_icon("folder", ic), "添加文件夹...", self.browse_and_add_folder)
         menu.addSeparator()
 
         other_ws = [n for n, _, _ in self.repo.list_workspaces() if n != self.current_ws_name]
@@ -2055,13 +2056,10 @@ class WorkspaceManagerWindow(QMainWindow):
             for n in other_ws:
                 add_sub.addAction(n, lambda checked=False, t=n: self.transfer_files_to_ws(t, move=False))
                 move_sub.addAction(n, lambda checked=False, t=n: self.transfer_files_to_ws(t, move=True))
-        menu.addSeparator()
-
         menu.addAction(make_icon("copy", ic), f"复制文件对象 ({pb.fmt_shortcut('Ctrl+C')})", self.copy_selected_file_objects)
         menu.addAction(make_icon("copy", ic), f"复制文件路径 ({pb.fmt_shortcut('Ctrl+Shift+C')})", self.copy_selected_paths)
         menu.addSeparator()
         menu.addAction(make_icon("remove", ic), f"从列表移除 ({pb.fmt_shortcut('Delete')})", self.remove_selected_ws_files)
-        menu.addSeparator()
         menu.addAction(make_icon("trash", dc), f"{pb.get_trash_action_label()}（删除磁盘原文件/文件夹）...", self.trash_selected_ws_files)
         menu.exec_(self.ws_table.viewport().mapToGlobal(pos))
 
@@ -2070,7 +2068,8 @@ class WorkspaceManagerWindow(QMainWindow):
         t = get_theme_tokens(getattr(self, "_applied_theme", "light"))
         ic = t["icon"]
         menu.addAction(make_icon("open", ic), "打开选中文件", self.restore_selected_history)
-        menu.addAction(make_icon("open", ic), "快速预览 (Space)", lambda: self.preview_selected_file(self.hist_table))
+        menu.addAction(make_icon("locate", ic), f"{pb.get_reveal_action_label()} ({pb.fmt_shortcut('Ctrl+Return')})", self.open_selected_folders)
+        menu.addSeparator()
         menu.addAction(make_icon("plus", ic), "添加到当前工作区", self.add_history_to_current_ws)
         all_ws = [n for n, _, _ in self.repo.list_workspaces()]
         if all_ws:
@@ -2079,7 +2078,6 @@ class WorkspaceManagerWindow(QMainWindow):
                 ws_sub.addAction(n, lambda checked=False, t=n: self._add_history_to_target_ws(t))
         menu.addAction(make_icon("plus", ic), f"保存为新工作区... ({pb.fmt_shortcut('Ctrl+S')})", self.save_history_as_new_workspace)
         menu.addSeparator()
-        menu.addAction(make_icon("locate", ic), f"{pb.get_reveal_action_label()} ({pb.fmt_shortcut('Ctrl+Return')})", self.open_selected_folders)
         menu.addAction(make_icon("copy", ic), f"复制文件对象 ({pb.fmt_shortcut('Ctrl+C')})", self.copy_selected_file_objects)
         menu.addAction(make_icon("copy", ic), f"复制文件路径 ({pb.fmt_shortcut('Ctrl+Shift+C')})", self.copy_selected_paths)
         menu.exec_(self.hist_table.viewport().mapToGlobal(pos))
