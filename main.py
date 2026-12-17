@@ -2067,7 +2067,7 @@ class WorkspaceManagerWindow(QMainWindow):
         dlg = QuickPreviewDialog(
             path,
             getattr(self, "_applied_theme", "light"),
-            on_open_default=lambda p=path: self._open_files_list([p]),
+            on_open_default=lambda p=path: self._batch_open_with_smart_repair([p]),
             parent=self,
         )
         dlg.exec_()
