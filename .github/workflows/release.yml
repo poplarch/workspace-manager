@@ -139,15 +139,17 @@ jobs:
             /usr/bin/python3.11 -m venv /tmp/venv &&
             /tmp/venv/bin/pip install --no-cache-dir -r requirements.txt pyinstaller &&
             PYQT_QT_LIB="/tmp/venv/lib/python3.11/site-packages/PyQt5/Qt5/lib" &&
-            for mod in Core Gui DBus Widgets; do
-              if [ -f "$PYQT_QT_LIB/libQt5${mod}.so.5" ]; then
-                ln -sf "$PYQT_QT_LIB/libQt5${mod}.so.5" "/usr/lib64/libQt5${mod}.so.5"
-                ln -sf "$PYQT_QT_LIB/libQt5${mod}.so.5" "/usr/lib64/libQt5${mod}.so"
-              fi
-            done &&
             git clone --depth 1 https://github.com/fcitx/fcitx-qt5.git /tmp/fcitx-qt5 &&
-            LD_LIBRARY_PATH="$PYQT_QT_LIB:${LD_LIBRARY_PATH:-}" cmake -S /tmp/fcitx-qt5 -B /tmp/fcitx-qt5/build -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENABLE_LIBRARY=OFF -DENABLE_QT6=OFF -DCMAKE_BUILD_TYPE=Release &&
-            LD_LIBRARY_PATH="$PYQT_QT_LIB:${LD_LIBRARY_PATH:-}" cmake --build /tmp/fcitx-qt5/build -j"$(nproc)" &&
+            cmake -S /tmp/fcitx-qt5 -B /tmp/fcitx-qt5/build -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENABLE_LIBRARY=OFF -DENABLE_QT6=OFF -DCMAKE_BUILD_TYPE=Release &&
+            for p in $(find /tmp/fcitx-qt5/build -name link.txt); do
+              for mod in Core Gui DBus Widgets Concurrent; do
+                if [ -f "$PYQT_QT_LIB/libQt5${mod}.so.5" ]; then
+                  sed -i "s|/usr/lib64/libQt5${mod}\.so[^ ]*|$PYQT_QT_LIB/libQt5${mod}.so.5|g" "$p"
+                fi
+              done
+              echo "$(cat "$p") -Wl,-rpath-link,$PYQT_QT_LIB" > "$p"
+            done &&
+            cmake --build /tmp/fcitx-qt5/build -j"$(nproc)" &&
             FCITX_PLUGIN="$(find /tmp/fcitx-qt5/build -name libfcitxplatforminputcontextplugin.so | head -n 1)" &&
             echo "Built fcitx plugin: $FCITX_PLUGIN" &&
             test -f "$FCITX_PLUGIN" &&
