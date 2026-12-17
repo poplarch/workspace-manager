@@ -337,7 +337,7 @@ class WorkspaceManagerWindow(QMainWindow):
         self.ws_filter_edit.setClearButtonEnabled(True)
         self.ws_filter_edit.setFixedWidth(260)
         self.ws_filter_edit.setPlaceholderText("过滤文件名（全拼 / 首字母）...")
-        self.ws_filter_edit.setToolTip("支持全拼、首字母、空格(与)、|(或)、!(排除)；含 / 或 path: 按完整路径过滤")
+        self.ws_filter_edit.setToolTip("支持全拼、首字母、空格(与)、|(或)、!(排除)、ext:扩展名；含 / 或 path: 按完整路径过滤")
         self.ws_filter_edit.textChanged.connect(self._refresh_ws_view)
 
         top_bar.addWidget(self.ws_title_label)

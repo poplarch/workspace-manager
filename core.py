@@ -65,6 +65,7 @@ CHANGELOG_ENTRIES = [
             "双主题与自适应切换：内置 GitHub 浅色与 JetBrains IDEA 深色主题，支持跟随系统、按时间段切换（如 19:00 至次日 07:00）与手动锁定。",
             "工作区管理：置顶分组分隔与右对齐计数徽章、导入导出（兼容 Windows UTF-8 BOM / UTF-16 / GBK / 引号与超长路径）、逐级父目录回退断链修复（不自动打开）、表头排序预览、拖拽重排与跨区默认移动/按住 Option(Ctrl) 复制、Delete 移除后 Cmd/Ctrl+Z 撤销恢复、安全移入废纸篓/回收站。",
             "最近历史与高效归档：定时自动刷新近期文档与静默快照备份、拖动文件自动弹出工作区栏并在松手后收回、支持选中或过滤后按 Cmd/Ctrl+S 一键保存为新工作区、Word→Excel→PPT→PDF 分类限流恢复及文件名列宽自适应。",
+            "Everything 风格检索与全键盘流：支持列表直接打字过滤、全拼/首字母、空格(与)/|(或)/!(排除)、ext: 按扩展名精准筛选（如 ext:pdf、ext:doc,wps）及 path: 查路径。",
             "全键盘与可观测性：支持按压录制全局热键（MacOS 默认 Ctrl+Cmd+W，Windows/UOS 默认 Ctrl+Alt+W）与冲突探测、F2/Fn+F2 重命名、记忆窗口与侧边栏尺寸、MacOS 动态标题与 Dock 点击重开、居中双栏设置及可调运行日志级别（默认 Silent）。",
         ],
     ),
@@ -148,6 +149,17 @@ class FileEntry:
     def _score_term(self, term: str) -> int:
         if not term:
             return 1
+        if term.startswith("ext:"):
+            raw = term[4:].strip()
+            if not raw:
+                return 1
+            if self.size_str == "<文件夹>":
+                return 0
+            _, file_ext = os.path.splitext(self.name.lower())
+            if not file_ext:
+                return 0
+            targets = {("." + p.lstrip(".")) for p in raw.split(",") if p.strip()}
+            return 90 if file_ext in targets else 0
         if term.startswith("path:"):
             sub = term[5:].replace("\\", "/")
             if not sub:
@@ -168,7 +180,7 @@ class FileEntry:
         return 0
 
     def match_score(self, query: str) -> int:
-        """Return relevance score (>0 if matched, 0 if not). Supports space(AND), |(OR), !(NOT), and / or path:."""
+        """Return relevance score (>0 if matched, 0 if not). Supports space(AND), |(OR), !(NOT), ext:, and / or path:."""
         kw = query.strip().lower()
         if not kw:
             return 1

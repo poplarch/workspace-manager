@@ -532,6 +532,7 @@ def show_help_dialog(parent: QWidget, repo: WorkspaceRepo, theme_name: str = "li
         {row("tj pdf", "空格表示「与」：文件名同时包含体检与 pdf")}
         {row("doc|xlsx", "竖线表示「或」：匹配 Word 或 Excel 文件")}
         {row("pdf !2024", "感叹号表示「排除」：含 pdf 但不含 2024")}
+        {row("ext:pdf / ext:doc,wps", "按扩展名精准过滤（支持逗号多选与 !ext: 排除）")}
         {row("desktop/ 报告", "含 / 或 path: 时按完整路径匹配（如 path:项目）")}
       </table>
     </div>

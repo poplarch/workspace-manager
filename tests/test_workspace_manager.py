@@ -115,6 +115,18 @@ class TestCore(unittest.TestCase):
             self.assertGreater(entry.match_score("交易码"), entry2.match_score("交易码"))
             self.assertFalse(entry.matches("不存在关键词"))
 
+            # ext: extension filtering (single, comma-list, negated, and non-matching folders)
+            self.assertTrue(entry.matches("ext:xlsx"))
+            self.assertTrue(entry.matches("ext:.xlsx"))
+            self.assertTrue(entry.matches("ext:doc,xlsx,et"))
+            self.assertTrue(entry.matches("ext:xlsx 交易码"))
+            self.assertFalse(entry.matches("ext:pdf"))
+            self.assertFalse(entry.matches("!ext:xlsx"))
+            self.assertTrue(entry.matches("!ext:pdf"))
+            dir_like_pdf = os.path.join(sub, "folder.pdf")
+            os.makedirs(dir_like_pdf, exist_ok=True)
+            self.assertFalse(FileEntry.from_path(dir_like_pdf).matches("ext:pdf"))
+
     def test_workspace_repo_pin_sort_and_restore_limits(self):
         with tempfile.TemporaryDirectory() as td:
             # Mark portable so WorkspaceRepo writes directly inside td
