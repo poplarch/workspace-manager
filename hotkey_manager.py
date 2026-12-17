@@ -3,12 +3,15 @@ import ctypes
 from typing import Tuple
 from PyQt5.QtCore import QObject, pyqtSignal
 
+_pynput_kb = None
+_PYNPUT_ERR = ""
 if sys.platform != "darwin":
     try:
         from pynput import keyboard as _pynput_kb
         _HAS_PYNPUT = True
-    except Exception:
+    except Exception as _e:
         _HAS_PYNPUT = False
+        _PYNPUT_ERR = str(_e)
 else:
     _HAS_PYNPUT = False
 
@@ -262,8 +265,19 @@ class GlobalHotkeyManager(QObject):
                 return False, f"全局快捷键注册失败（{e}）"
 
         spec = to_pynput_hotkey(hotkey_str)
-        if not _HAS_PYNPUT:
-            return False, "未安装 pynput，全局快捷键不可用（仍支持 --toggle 命令行唤醒）"
+        global _pynput_kb, _HAS_PYNPUT, _PYNPUT_ERR
+        if not _HAS_PYNPUT or _pynput_kb is None:
+            try:
+                from pynput import keyboard as _kb
+                _pynput_kb = _kb
+                _HAS_PYNPUT = True
+                _PYNPUT_ERR = ""
+            except Exception as _e:
+                _HAS_PYNPUT = False
+                _PYNPUT_ERR = str(_e)
+        if not _HAS_PYNPUT or _pynput_kb is None:
+            detail = _PYNPUT_ERR or "未安装 pynput"
+            return False, f"全局快捷键不可用（{detail}，仍支持 --toggle 命令行唤醒）"
 
         try:
             self._listener = _pynput_kb.GlobalHotKeys({

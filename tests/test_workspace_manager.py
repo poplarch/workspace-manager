@@ -805,9 +805,12 @@ class TestAdditionalFlows(unittest.TestCase):
             self.assertTrue(repo.is_pinned("Beta"))
 
         get_qapp()
-        from icons import make_icon
+        from icons import make_icon, make_file_type_icon
         for name in ("settings", "help", "play", "pin", "edit", "copy", "folder", "locate", "export", "import", "plus", "move", "open", "clear", "remove", "trash"):
             self.assertFalse(make_icon(name, "#DFE1E5", 16).isNull())
+        self.assertFalse(make_file_type_icon("", is_dir=True).isNull())
+        for ext in (".html", ".pdf", ".docx", ".xlsx", ".unknown"):
+            self.assertFalse(make_file_type_icon(ext, is_dir=False).isNull())
 
     def test_workspace_custom_order_persistence_and_drag_reorder(self):
         get_qapp()
@@ -906,7 +909,9 @@ class TestAdditionalFlows(unittest.TestCase):
             win.undo_last_ws_action()
             self.assertEqual([f.path for f in win.current_ws_files], [f1, f2, f3])
 
-            # History table auto-fits long filename when switched to page 1
+            # History table auto-fits long filename when switched to page 1 and disables wordWrap
+            self.assertFalse(win.ws_table.wordWrap())
+            self.assertFalse(win.hist_table.wordWrap())
             win.all_recent_files = [FileEntry.from_path(f2)]
             win.filtered_recent_files = list(win.all_recent_files)
             win._populate_table(win.hist_table, win.filtered_recent_files)

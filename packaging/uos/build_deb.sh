@@ -25,7 +25,7 @@ if [ -d "$FROZEN_DIR" ] && [ -x "$FROZEN_DIR/$PKG_NAME" ]; then
     esac
     DEPENDS_LINE="Depends: libc6 (>= 2.28)"
     RECOMMENDS_LINE=""
-    EXEC_CMD="exec /opt/$PKG_NAME/$PKG_NAME \"\$@\""
+    EXEC_CMD="export QT_IM_MODULE=\"\${QT_IM_MODULE:-fcitx}\"\nexec /opt/$PKG_NAME/$PKG_NAME \"\$@\""
 else
     # Lightweight source package fallback
     mkdir -p "$BUILD_DIR/opt/$PKG_NAME/assets"
@@ -45,10 +45,10 @@ if [ -f "$ROOT_DIR/assets/app_icon.png" ]; then
     cp "$ROOT_DIR/assets/app_icon.png" "$BUILD_DIR/usr/share/icons/hicolor/128x128/apps/$PKG_NAME.png"
 fi
 
-cat > "$BUILD_DIR/usr/bin/$PKG_NAME" <<EOF
-#!/usr/bin/env bash
-$EXEC_CMD
-EOF
+{
+    echo "#!/usr/bin/env bash"
+    printf '%b\n' "$EXEC_CMD"
+} > "$BUILD_DIR/usr/bin/$PKG_NAME"
 chmod 755 "$BUILD_DIR/usr/bin/$PKG_NAME"
 
 cat > "$BUILD_DIR/usr/share/applications/$PKG_NAME.desktop" <<EOF

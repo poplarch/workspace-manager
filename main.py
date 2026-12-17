@@ -59,7 +59,7 @@ from core import (
 )
 from styles import build_stylesheet, get_theme_tokens
 from hotkey_manager import GlobalHotkeyManager, check_hotkey_conflict
-from icons import make_icon
+from icons import make_icon, make_file_type_icon
 from ui.widgets import (
     NumericTableItem,
     _MIME_WS_ROWS,
@@ -563,7 +563,9 @@ class WorkspaceManagerWindow(QMainWindow):
         table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         table.setSortingEnabled(True)
         table.setShowGrid(False)
+        table.setWordWrap(False)
         table.setTextElideMode(Qt.ElideMiddle)
+        table.setIconSize(QSize(18, 18))
         table.verticalHeader().setVisible(False)
         table.verticalHeader().setDefaultSectionSize(36)
         table.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -952,6 +954,15 @@ class WorkspaceManagerWindow(QMainWindow):
             self._populate_table(self.ws_table, visible_files)
             self.ws_content_stack.setCurrentIndex(0)
 
+    def _get_file_icon(self, entry: FileEntry) -> QIcon:
+        is_dir = entry.size_str == "<文件夹>" or os.path.isdir(entry.path)
+        ext = os.path.splitext(entry.name)[1].lower()
+        if not sys.platform.startswith("linux"):
+            icon = self.icon_provider.icon(QFileInfo(entry.path))
+            if not icon.isNull() and icon.availableSizes():
+                return icon
+        return make_file_type_icon(ext, is_dir=is_dir)
+
     def _populate_table(self, table: QTableWidget, entries: List[FileEntry]):
         was_sorting = table.isSortingEnabled()
         table.setSortingEnabled(False)
@@ -970,7 +981,7 @@ class WorkspaceManagerWindow(QMainWindow):
             else:
                 row_tip = f"[缺失] {entry.name}\n状态: 原文件不存在（双击或点击缺失徽章可修复）\n原位置: {parent_dir}"
 
-            icon = self.icon_provider.icon(QFileInfo(entry.path))
+            icon = self._get_file_icon(entry)
             type_item = NumericTableItem("", entry.sort_key)
             type_item.setIcon(icon)
             type_item.setToolTip(row_tip)
