@@ -503,22 +503,23 @@ QStatusBar {{
     font-size: {max(11, font_size - 1)}px;
 }}
 
-/* Context Menus (no outer border-radius avoids macOS submenu double-frame) */
+/* Context Menus (compact native-like proportions; no outer border-radius avoids macOS double-frame) */
 QMenu {{
     background-color: {t['bg_card']};
     border: 1px solid {t['border_light']};
-    padding: 5px;
+    padding: 4px;
+    font-size: {max(12, font_size - 1)}px;
     color: {t['text']};
 }}
 
 QMenu::item {{
-    padding: 7px 22px 7px 10px;
-    border-radius: 6px;
+    padding: 5px 20px 5px 10px;
+    border-radius: 5px;
     color: {t['text']};
 }}
 
 QMenu::icon {{
-    padding-left: 8px;
+    padding-left: 6px;
 }}
 
 QMenu::item:selected {{
@@ -529,6 +530,6 @@ QMenu::item:selected {{
 QMenu::separator {{
     height: 1px;
     background: {t['divider']};
-    margin: 5px 6px;
+    margin: 4px 6px;
 }}
 """

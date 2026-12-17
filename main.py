@@ -718,6 +718,8 @@ class WorkspaceManagerWindow(QMainWindow):
         self.tray.setIcon(self._build_tray_icon())
         self.tray.setToolTip("工作区管理器 Pro")
         self.tray.activated.connect(self._on_tray_activated)
+        self._tray_menu = QMenu(self)
+        self.tray.setContextMenu(self._tray_menu)
         self.refresh_tray_menu()
         self.tray.show()
 
@@ -728,14 +730,30 @@ class WorkspaceManagerWindow(QMainWindow):
     def refresh_tray_menu(self):
         if getattr(self, "tray", None) is None:
             return
-        menu = QMenu(self)
+        if getattr(self, "_tray_menu", None) is None:
+            self._tray_menu = QMenu(self)
+            self.tray.setContextMenu(self._tray_menu)
+        menu = self._tray_menu
+        if menu.isVisible():
+            menu.close()
+        for act in list(menu.actions()):
+            sub = act.menu()
+            if sub is not None:
+                sub.clear()
+                sub.deleteLater()
+        menu.clear()
+
+        t = get_theme_tokens(getattr(self, "_applied_theme", "light"))
+        ic = t["icon"]
         hk = str(self.repo.config.get("globalHotkey", default_global_hotkey())).strip()
         hk_label = f" ({hk})" if hk and hk != "禁用" else ""
-        menu.addAction(f"显示 / 隐藏主界面{hk_label}", self.toggle_main_window)
+        act_toggle = menu.addAction(make_icon("open", ic), "显示 / 隐藏主界面", self.toggle_main_window)
+        if hk_label:
+            act_toggle.setToolTip(f"全局热键{hk_label}")
         menu.addSeparator()
 
         ws_items = self.repo.list_workspaces()
-        quick_menu = menu.addMenu(f"快速启动工作区 ({len(ws_items)})")
+        quick_menu = menu.addMenu(make_icon("play", ic), f"快速启动工作区 ({len(ws_items)})")
         if ws_items:
             for name, _, is_pinned in ws_items:
                 count = len(self.repo.load_file_list(self.repo.ws_path(name)))
@@ -746,12 +764,12 @@ class WorkspaceManagerWindow(QMainWindow):
             empty_act = quick_menu.addAction("(无可用工作区)")
             empty_act.setEnabled(False)
 
-        menu.addAction("恢复最近会话", self.restore_autosaved_session)
+        menu.addAction(make_icon("import", ic), "恢复最近会话", self.restore_autosaved_session)
         menu.addSeparator()
 
-        menu.addAction("设置...", self.show_settings_dialog)
-        more_menu = menu.addMenu("更多选项")
-        more_menu.addAction("打开 Sessions 目录", lambda: pb.open_file(self.repo.session_dir))
+        menu.addAction(make_icon("settings", ic), "设置...", self.show_settings_dialog)
+        more_menu = menu.addMenu(make_icon("folder", ic), "更多选项")
+        more_menu.addAction(make_icon("folder", ic), "打开数据目录", lambda: pb.open_file(self.repo.session_dir))
         act_auto = more_menu.addAction("开机自启动")
         act_auto.setCheckable(True)
         act_auto.setChecked(pb.is_in_autostart())
@@ -760,8 +778,7 @@ class WorkspaceManagerWindow(QMainWindow):
         more_menu.addAction("重启应用", self.restart_app)
 
         menu.addSeparator()
-        menu.addAction("退出工作区管理器", self.quit_app)
-        self.tray.setContextMenu(menu)
+        menu.addAction(make_icon("clear", ic), "退出软件", self.quit_app)
 
     def _toggle_autostart_from_tray(self):
         _, msg = pb.toggle_autostart(os.path.abspath(__file__))
