@@ -44,6 +44,7 @@ from PyQt5.QtWidgets import (
     QButtonGroup,
     QAction,
     QStyle,
+    QProxyStyle,
     QStyleOptionButton,
 )
 
@@ -823,6 +824,7 @@ class WorkspaceManagerWindow(QMainWindow):
             item.setData(Qt.UserRole + 1, is_pinned)
             item.setData(Qt.UserRole + 2, count)
             item.setData(Qt.UserRole + 3, idx == last_pinned_idx)
+            item.setToolTip(f"{name} ({count} 项)")
             self.ws_list.addItem(item)
         self.ws_list.blockSignals(False)
 
@@ -852,6 +854,7 @@ class WorkspaceManagerWindow(QMainWindow):
             item.setData(Qt.UserRole + 1, is_pinned)
             item.setData(Qt.UserRole + 2, count)
             item.setData(Qt.UserRole + 3, i == last_pinned_idx)
+            item.setToolTip(f"{name} ({count} 项)")
         self.ws_list.viewport().update()
         self.refresh_tray_menu()
 
@@ -2229,12 +2232,25 @@ def _notify_running_instance(server_name: str, action: str) -> bool:
     return False
 
 
+class _FastMenuProxyStyle(QProxyStyle):
+    """Eliminate Qt5 Fusion's 500ms sticky submenu close delay on Windows/Linux."""
+
+    def styleHint(self, hint, option=None, widget=None, returnData=None):
+        if hint == QStyle.SH_Menu_SubMenuPopupDelay:
+            return 80
+        if hint == QStyle.SH_Menu_SubMenuSloppyCloseTimeout:
+            return 60
+        if hint == QStyle.SH_Menu_SloppySubMenus:
+            return 0
+        return super().styleHint(hint, option, widget, returnData)
+
+
 def main():
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
     QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
     app = QApplication(sys.argv)
     if not pb.is_macos():
-        app.setStyle("Fusion")
+        app.setStyle(_FastMenuProxyStyle("Fusion"))
     app.setApplicationName("工作区管理器 Pro")
     app.setQuitOnLastWindowClosed(False)
 

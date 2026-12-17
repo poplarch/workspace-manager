@@ -812,6 +812,13 @@ class TestAdditionalFlows(unittest.TestCase):
         for ext in (".html", ".pdf", ".docx", ".xlsx", ".unknown"):
             self.assertFalse(make_file_type_icon(ext, is_dir=False).isNull())
 
+        from PyQt5.QtWidgets import QStyle
+        from main import _FastMenuProxyStyle
+        proxy = _FastMenuProxyStyle("Fusion")
+        self.assertEqual(proxy.styleHint(QStyle.SH_Menu_SubMenuPopupDelay), 80)
+        self.assertEqual(proxy.styleHint(QStyle.SH_Menu_SubMenuSloppyCloseTimeout), 60)
+        self.assertEqual(proxy.styleHint(QStyle.SH_Menu_SloppySubMenus), 0)
+
     def test_workspace_custom_order_persistence_and_drag_reorder(self):
         get_qapp()
         with tempfile.TemporaryDirectory() as td:
@@ -833,8 +840,9 @@ class TestAdditionalFlows(unittest.TestCase):
             reloaded.prepend_workspace_order("WS4")
             self.assertEqual([n for n, _, _ in reloaded.list_workspaces()], ["WS4", "WS2", "WS3", "WS1"])
 
-            # Sidebar drag-reorder updates persisted order
+            # Sidebar drag-reorder updates persisted order and never shows horizontal scrollbar
             win = WorkspaceManagerWindow(td)
+            self.assertEqual(win.ws_list.horizontalScrollBarPolicy(), Qt.ScrollBarAlwaysOff)
             win.on_reorder_workspaces(["WS1", "WS4", "WS3", "WS2"])
             self.assertEqual([win.ws_list.item(i).data(Qt.UserRole) for i in range(win.ws_list.count())], ["WS1", "WS4", "WS3", "WS2"])
             self.assertEqual(win.repo.config["workspaceOrder"], ["WS1", "WS4", "WS3", "WS2"])

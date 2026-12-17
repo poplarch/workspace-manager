@@ -324,8 +324,7 @@ class WorkspaceItemDelegate(QStyledItemDelegate):
 
     def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
         is_last_pinned = bool(index.data(Qt.UserRole + 3))
-        w = option.rect.width() if option.rect.isValid() and option.rect.width() > 0 else 200
-        return QSize(w, 40 if is_last_pinned else 32)
+        return QSize(0, 40 if is_last_pinned else 32)
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex):
         painter.save()
@@ -359,7 +358,7 @@ class WorkspaceItemDelegate(QStyledItemDelegate):
         painter.setFont(cnt_font)
         cfm = painter.fontMetrics()
         cnt_w = cfm.horizontalAdvance(count_str)
-        cnt_x = row_rect.right() - cnt_w - 10
+        cnt_x = row_rect.right() - cnt_w - 8
         painter.setPen(QColor(t["text_sec"]))
         painter.drawText(
             QRectF(cnt_x, row_rect.top(), cnt_w + 2, row_rect.height()),
@@ -367,20 +366,20 @@ class WorkspaceItemDelegate(QStyledItemDelegate):
             count_str,
         )
 
-        right_edge = cnt_x - 8
+        right_edge = cnt_x - 6
         if is_pinned:
             pin_size = 13
             pin_x = int(right_edge - pin_size)
             pin_y = int(row_rect.center().y() - pin_size / 2.0)
             make_icon("pin", t["text_sec"], pin_size).paint(painter, pin_x, pin_y, pin_size, pin_size)
-            right_edge = pin_x - 6
+            right_edge = pin_x - 5
 
         # Left-aligned workspace name (uniform X across pinned and normal items)
         text_font = QFont(option.font)
         text_font.setWeight(QFont.Medium if is_selected else QFont.Normal)
         painter.setFont(text_font)
         tfm = painter.fontMetrics()
-        text_left = row_rect.left() + 10
+        text_left = row_rect.left() + 8
         avail_w = max(20, int(right_edge - text_left))
         elided = tfm.elidedText(str(name), Qt.ElideRight, avail_w)
         painter.setPen(QColor(t["text_strong"] if is_selected else t["text"]))
@@ -432,6 +431,8 @@ class WorkspaceListWidget(QListWidget):
             "QListWidget::item:hover, QListWidget::item:selected, QListWidget::item:selected:!active { background: transparent; }"
         )
         self.setMouseTracking(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setTextElideMode(Qt.ElideRight)
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
         self.setDragDropMode(QAbstractItemView.DragDrop)
