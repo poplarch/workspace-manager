@@ -56,6 +56,18 @@ class FileNameNoteDelegate(QStyledItemDelegate):
         super().__init__(parent)
         self.theme = "light"
 
+    def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
+        sz = super().sizeHint(option, index)
+        note = index.data(Qt.UserRole + 10) or ""
+        if note:
+            pill_font = QFont(option.font)
+            base_px = pill_font.pixelSize() if pill_font.pixelSize() > 0 else 13
+            pill_font.setPixelSize(max(10, base_px - 2))
+            pfm = QApplication.fontMetrics() if hasattr(QApplication, "fontMetrics") else option.fontMetrics
+            extra_w = min(130, pfm.horizontalAdvance(str(note)) + 14) + 10
+            sz.setWidth(sz.width() + extra_w)
+        return sz
+
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex):
         note = index.data(Qt.UserRole + 10) or ""
         if not note:
@@ -66,29 +78,32 @@ class FileNameNoteDelegate(QStyledItemDelegate):
         self.initStyleOption(opt, index)
         text = opt.text
         fg_brush = index.data(Qt.ForegroundRole)
-        opt.text = ""
-
         widget = opt.widget
         style = widget.style() if widget is not None else QApplication.style()
+        text_rect = style.subElementRect(QStyle.SE_ItemViewItemText, opt, widget)
+        if not text_rect.isValid() or text_rect.width() <= 0:
+            text_rect = option.rect.adjusted(12, 0, -12, 0)
+
+        opt.text = ""
         style.drawControl(QStyle.CE_ItemViewItem, opt, painter, widget)
 
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing)
         t = get_theme_tokens(self.theme)
+        is_selected = bool(option.state & QStyle.State_Selected)
 
-        rect = option.rect.adjusted(10, 0, -8, 0)
         pill_font = QFont(opt.font)
         base_px = pill_font.pixelSize() if pill_font.pixelSize() > 0 else 13
         pill_font.setPixelSize(max(10, base_px - 2))
         painter.setFont(pill_font)
         pfm = painter.fontMetrics()
-        max_pill_w = min(130, max(44, int(rect.width() * 0.36)))
+        max_pill_w = min(130, max(44, int(text_rect.width() * 0.36)))
         pill_text = pfm.elidedText(str(note), Qt.ElideRight, max_pill_w - 12)
         pill_w = pfm.horizontalAdvance(pill_text) + 12
-        pill_h = min(20, max(16, rect.height() - 12))
+        pill_h = min(20, max(16, text_rect.height() - 10))
         gap = 8
 
-        name_avail = max(36, rect.width() - pill_w - gap)
+        name_avail = max(36, text_rect.width() - pill_w - gap)
         painter.setFont(opt.font)
         nfm = painter.fontMetrics()
         elided_name = nfm.elidedText(text, Qt.ElideMiddle, name_avail)
@@ -97,19 +112,26 @@ class FileNameNoteDelegate(QStyledItemDelegate):
         text_color = fg_brush.color() if isinstance(fg_brush, QBrush) else opt.palette.color(QPalette.Text)
         painter.setPen(text_color)
         painter.drawText(
-            QRectF(rect.left(), rect.top(), name_avail, rect.height()),
+            QRectF(text_rect.left(), text_rect.top(), name_avail, text_rect.height()),
             Qt.AlignVCenter | Qt.AlignLeft,
             elided_name,
         )
 
-        pill_x = rect.left() + drawn_name_w + gap
-        pill_y = rect.center().y() - pill_h / 2.0
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(t["badge_bg"]))
+        pill_x = text_rect.left() + drawn_name_w + gap
+        pill_y = text_rect.center().y() - pill_h / 2.0
+        if is_selected:
+            pill_bg = "#43454A" if self.theme == "dark" else "#FFFFFF"
+            pill_fg = t["text"] if self.theme == "dark" else t["badge_text"]
+            painter.setPen(QPen(QColor(t["border_light"]), 1) if self.theme == "light" else Qt.NoPen)
+        else:
+            pill_bg = t["badge_bg"]
+            pill_fg = t["badge_text"]
+            painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(pill_bg))
         painter.drawRoundedRect(QRectF(pill_x, pill_y, pill_w, pill_h), 4, 4)
 
         painter.setFont(pill_font)
-        painter.setPen(QColor(t["badge_text"]))
+        painter.setPen(QColor(pill_fg))
         painter.drawText(
             QRectF(pill_x, pill_y, pill_w, pill_h),
             Qt.AlignCenter,
