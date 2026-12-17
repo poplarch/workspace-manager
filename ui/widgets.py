@@ -493,10 +493,11 @@ class WorkspaceItemDelegate(QStyledItemDelegate):
         painter.setFont(cnt_font)
         cfm = painter.fontMetrics()
         cnt_w = cfm.horizontalAdvance(count_str)
-        cnt_x = row_rect.right() - cnt_w - 8
+        cnt_col_w = max(cfm.horizontalAdvance("999"), cnt_w)
+        cnt_x = row_rect.right() - cnt_col_w - 8
         painter.setPen(QColor(t["text_sec"]))
         painter.drawText(
-            QRectF(cnt_x, row_rect.top(), cnt_w + 2, row_rect.height()),
+            QRectF(cnt_x, row_rect.top(), cnt_col_w + 2, row_rect.height()),
             Qt.AlignVCenter | Qt.AlignRight,
             count_str,
         )
