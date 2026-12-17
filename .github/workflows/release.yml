@@ -132,7 +132,7 @@ jobs:
 
       - name: Build offline UOS v20 binary (glibc 2.28)
         run: |
-          docker run --rm -v "${{ github.workspace }}:/work" -w /work quay.io/pypa/manylinux_2_28_x86_64 bash -c '
+          docker run --rm -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -v "${{ github.workspace }}:/work" -w /work quay.io/pypa/manylinux_2_28_x86_64 bash -c '
             dnf install -y python3.11 python3.11-devel &&
             /usr/bin/python3.11 -m venv /tmp/venv &&
             /tmp/venv/bin/pip install --no-cache-dir -r requirements.txt pyinstaller &&
@@ -140,7 +140,8 @@ jobs:
               --name "workspace-manager-pro" \
               --add-data "assets/app_icon.png:assets" \
               main.py &&
-            rm -f /work/workspace-manager-pro.spec
+            rm -f /work/workspace-manager-pro.spec &&
+            chown -R "$HOST_UID:$HOST_GID" /work/dist /work/build
           '
 
       - name: Build UOS v20 .deb package
