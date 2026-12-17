@@ -2,6 +2,7 @@ import os
 import sys
 import json
 import time
+import subprocess
 from typing import List, Dict
 
 from PyQt5.QtCore import Qt, QUrl, QTimer, QMimeData, QFileInfo, QRectF, QPointF, QPoint, QModelIndex, QItemSelectionModel, QSize, QEvent, pyqtSignal
@@ -77,6 +78,7 @@ from ui.widgets import (
 from ui.dialogs import (
     _center_dialog_on_parent,
     SettingsDialog,
+    QuickPreviewDialog,
     show_help_dialog as _show_help_dialog,
     show_changelog_dialog as _show_changelog_dialog,
 )
@@ -97,6 +99,8 @@ class WorkspaceManagerWindow(QMainWindow):
         self._force_quit: bool = False
         self._tray_notified: bool = False
         self._ws_undo_stack: List[Tuple[str, List[str]]] = []
+        self._ql_proc = None
+        self._ql_path: str = ""
 
         self.setWindowTitle("工作区管理器 Pro")
         self.resize(int(self.repo.config["winW"]), int(self.repo.config["winH"]))
@@ -390,6 +394,7 @@ class WorkspaceManagerWindow(QMainWindow):
             on_copy_paths=self.copy_selected_paths,
             on_paste_files=self.paste_files_to_workspace,
             on_reveal_files=self.open_selected_folders,
+            on_preview_key=lambda: self.preview_selected_file(self.ws_table),
         )
         self._setup_file_table(self.ws_table)
         self.ws_table.horizontalHeader().sectionClicked.connect(self._on_ws_header_sorted)
@@ -491,6 +496,7 @@ class WorkspaceManagerWindow(QMainWindow):
             on_copy_files=self.copy_selected_file_objects,
             on_copy_paths=self.copy_selected_paths,
             on_reveal_files=self.open_selected_folders,
+            on_preview_key=lambda: self.preview_selected_file(self.hist_table),
             copy_only_drag=True,
             accept_drops=False,
             on_drag_state=self._on_hist_drag_state,
@@ -614,6 +620,7 @@ class WorkspaceManagerWindow(QMainWindow):
         import subprocess
         self._force_quit = True
         self.hotkey_mgr.unregister()
+        self._stop_quick_look()
         self.auto_save_session()
         self.repo.save_config()
         QLocalServer.removeServer("WorkspaceManagerPro_SingleInstance")
@@ -1987,11 +1994,54 @@ class WorkspaceManagerWindow(QMainWindow):
         menu.addAction(make_icon("trash", dc), "删除工作区", self.delete_selected_workspaces)
         menu.exec_(self.ws_list.viewport().mapToGlobal(pos))
 
+    def _stop_quick_look(self):
+        proc = getattr(self, "_ql_proc", None)
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+        self._ql_proc = None
+        self._ql_path = ""
+
+    def preview_selected_file(self, table: QTableWidget = None):
+        if table is None:
+            table = self.ws_table if self.pages.currentIndex() == 0 else self.hist_table
+        paths = self._get_selected_paths(table)
+        if not paths:
+            return
+        path = paths[0]
+        if pb.is_macos():
+            running = self._ql_proc is not None and self._ql_proc.poll() is None
+            prev_path = self._ql_path
+            self._stop_quick_look()
+            if running and prev_path == path:
+                return
+            try:
+                self._ql_proc = subprocess.Popen(
+                    ["qlmanage", "-p", path],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                self._ql_path = path
+            except Exception as e:
+                self.statusBar().showMessage(f"快速预览启动失败：{e}")
+            return
+
+        dlg = QuickPreviewDialog(
+            path,
+            getattr(self, "_applied_theme", "light"),
+            on_open_default=lambda p=path: self._open_files_list([p]),
+            parent=self,
+        )
+        dlg.exec_()
+
     def show_ws_table_context_menu(self, pos):
         menu = QMenu(self)
         t = get_theme_tokens(getattr(self, "_applied_theme", "light"))
         ic, dc = t["icon"], t["danger"]
         menu.addAction(make_icon("open", ic), "打开选中文件", self.open_selected_ws_files)
+        menu.addAction(make_icon("open", ic), "快速预览 (Space)", lambda: self.preview_selected_file(self.ws_table))
         menu.addAction(make_icon("locate", ic), f"{pb.get_reveal_action_label()} ({pb.fmt_shortcut('Ctrl+Return')})", self.open_selected_folders)
         menu.addAction(make_icon("edit", ic), f"重命名磁盘原文件 ({pb.fmt_shortcut('F2')})", self.rename_disk_file)
         if not pb.is_macos():
@@ -2020,6 +2070,7 @@ class WorkspaceManagerWindow(QMainWindow):
         t = get_theme_tokens(getattr(self, "_applied_theme", "light"))
         ic = t["icon"]
         menu.addAction(make_icon("open", ic), "打开选中文件", self.restore_selected_history)
+        menu.addAction(make_icon("open", ic), "快速预览 (Space)", lambda: self.preview_selected_file(self.hist_table))
         menu.addAction(make_icon("plus", ic), "添加到当前工作区", self.add_history_to_current_ws)
         all_ws = [n for n, _, _ in self.repo.list_workspaces()]
         if all_ws:
@@ -2187,6 +2238,7 @@ class WorkspaceManagerWindow(QMainWindow):
             if app is not None:
                 app.removeEventFilter(self)
             self.hotkey_mgr.unregister()
+            self._stop_quick_look()
             if getattr(self, "tray", None) is not None:
                 self.tray.hide()
             event.accept()
@@ -2213,6 +2265,7 @@ class WorkspaceManagerWindow(QMainWindow):
         if app is not None:
             app.removeEventFilter(self)
         self.hotkey_mgr.unregister()
+        self._stop_quick_look()
         self.auto_save_session()
         self.repo.save_config()
         if getattr(self, "tray", None) is not None:

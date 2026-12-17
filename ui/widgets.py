@@ -105,6 +105,7 @@ class DropFileTable(QTableWidget):
         on_copy_paths=None,
         on_paste_files=None,
         on_reveal_files=None,
+        on_preview_key=None,
         copy_only_drag=False,
         accept_drops=True,
         on_drag_state=None,
@@ -121,6 +122,7 @@ class DropFileTable(QTableWidget):
         self.on_copy_paths = on_copy_paths
         self.on_paste_files = on_paste_files
         self.on_reveal_files = on_reveal_files
+        self.on_preview_key = on_preview_key
         self.on_drag_state = on_drag_state
         self.copy_only_drag = copy_only_drag
         self._drop_indicator_row = -1
@@ -210,6 +212,11 @@ class DropFileTable(QTableWidget):
         if key in (Qt.Key_Return, Qt.Key_Enter) and mods == Qt.NoModifier:
             if self.on_enter_key:
                 self.on_enter_key()
+                event.accept()
+                return
+        if key == Qt.Key_Space and mods == Qt.NoModifier:
+            if self.on_preview_key:
+                self.on_preview_key()
                 event.accept()
                 return
         if self.on_type_to_filter and mods in (Qt.NoModifier, Qt.ShiftModifier):
@@ -449,6 +456,11 @@ class WorkspaceListWidget(QListWidget):
         if key in (Qt.Key_Return, Qt.Key_Enter) and mods == Qt.NoModifier:
             if self.on_enter_key:
                 self.on_enter_key()
+                event.accept()
+                return
+        if key == Qt.Key_Space and mods == Qt.NoModifier:
+            if self.on_preview_key:
+                self.on_preview_key()
                 event.accept()
                 return
         if mods == Qt.ControlModifier and key == Qt.Key_V:

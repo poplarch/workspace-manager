@@ -224,10 +224,11 @@ class TestUIAndInteractions(unittest.TestCase):
             _cleanup_window(win)
 
     def test_drop_table_delete_and_enter(self):
-        deleted, opened = [], []
+        deleted, opened, previewed = [], [], []
         tbl = DropFileTable(
             on_delete_key=lambda: deleted.append(1),
             on_enter_key=lambda: opened.append(1),
+            on_preview_key=lambda: previewed.append(1),
         )
         tbl.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Backspace, Qt.NoModifier))
         tbl.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Delete, Qt.NoModifier))
@@ -238,6 +239,8 @@ class TestUIAndInteractions(unittest.TestCase):
         # Numpad Enter on Windows/Linux carries Qt.KeypadModifier
         tbl.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Enter, Qt.KeypadModifier))
         self.assertEqual(len(opened), 2)
+        tbl.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Space, Qt.NoModifier))
+        self.assertEqual(len(previewed), 1)
 
         from ui.widgets import WorkspaceListWidget
         ws_opened = []
@@ -613,6 +616,10 @@ class TestUIAndInteractions(unittest.TestCase):
         self.assertIn("#F6F8FA", build_stylesheet(14, "light"))
         self.assertIn("#1E1F22", build_stylesheet(14, "dark"))
         self.assertIn("#2B2D30", build_stylesheet(14, "dark"))
+        with patch.object(sys, "platform", "win32"):
+            self.assertIn("QScrollBar::handle:vertical", build_stylesheet(14, "light"))
+        with patch.object(sys, "platform", "darwin"):
+            self.assertNotIn("QScrollBar::handle:vertical", build_stylesheet(14, "light"))
 
         get_qapp()
         with tempfile.TemporaryDirectory() as td:
@@ -1016,6 +1023,90 @@ class TestAdditionalFlows(unittest.TestCase):
             dlg.close()
             repo2 = WorkspaceRepo(td)
             self.assertEqual(repo2.config["logLevel"], "debug")
+
+    def test_spacebar_quick_look_preview(self):
+        import zipfile
+        from unittest.mock import MagicMock
+        from core import extract_quick_preview
+        from ui.dialogs import QuickPreviewDialog
+
+        get_qapp()
+        with tempfile.TemporaryDirectory() as td:
+            with open(os.path.join(td, "portable.flag"), "w") as f:
+                f.write("1")
+
+            # 1. Text file preview
+            txt_p = os.path.join(td, "note.md")
+            with open(txt_p, "w", encoding="utf-8") as f:
+                f.write("# 方案要点\n第一行正文")
+            kind, content = extract_quick_preview(txt_p)
+            self.assertEqual(kind, "text")
+            self.assertIn("方案要点", content)
+
+            # 2. Minimal .docx zip/XML preview
+            docx_p = os.path.join(td, "plan.docx")
+            with zipfile.ZipFile(docx_p, "w") as zf:
+                zf.writestr(
+                    "word/document.xml",
+                    "<w:document xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'>"
+                    "<w:body><w:p><w:r><w:t>项目方案V2正文</w:t></w:r></w:p></w:body></w:document>",
+                )
+            kind, content = extract_quick_preview(docx_p)
+            self.assertEqual(kind, "docx")
+            self.assertIn("项目方案V2正文", content)
+
+            # 3. Minimal .xlsx zip/XML preview
+            xlsx_p = os.path.join(td, "budget.xlsx")
+            with zipfile.ZipFile(xlsx_p, "w") as zf:
+                zf.writestr(
+                    "xl/sharedStrings.xml",
+                    "<sst xmlns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'><si><t>预算总额</t></si></sst>",
+                )
+                zf.writestr(
+                    "xl/worksheets/sheet1.xml",
+                    "<worksheet xmlns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'>"
+                    "<sheetData><row><c t='s'><v>0</v></c><c><v>100</v></c></row></sheetData></worksheet>",
+                )
+            kind, content = extract_quick_preview(xlsx_p)
+            self.assertEqual(kind, "xlsx")
+            self.assertIn("预算总额", content)
+            self.assertIn("100", content)
+
+            # 4. Directory & missing file preview
+            sub = os.path.join(td, "docs")
+            os.makedirs(sub, exist_ok=True)
+            k_dir, _ = extract_quick_preview(sub)
+            self.assertEqual(k_dir, "dir")
+            k_miss, _ = extract_quick_preview(os.path.join(td, "nope.txt"))
+            self.assertEqual(k_miss, "missing")
+
+            # 5. QuickPreviewDialog closes on Space / Esc
+            dlg = QuickPreviewDialog(txt_p, "light")
+            dlg.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Space, Qt.NoModifier))
+            self.assertEqual(dlg.result(), dlg.Accepted)
+
+            # 6. Main window dispatches qlmanage -p on macOS and QuickPreviewDialog on Windows/Linux
+            win = WorkspaceManagerWindow(td)
+            win.add_paths_to_current_ws([txt_p])
+            win.ws_table.selectRow(0)
+
+            fake_proc = MagicMock()
+            fake_proc.poll.return_value = None
+            with patch("main.pb.is_macos", return_value=True), \
+                 patch("main.subprocess.Popen", return_value=fake_proc) as mock_popen:
+                win.preview_selected_file(win.ws_table)
+                mock_popen.assert_called_once()
+                self.assertEqual(mock_popen.call_args[0][0], ["qlmanage", "-p", txt_p])
+                # Pressing Space again on same file toggles preview off
+                win.preview_selected_file(win.ws_table)
+                fake_proc.terminate.assert_called_once()
+
+            with patch("main.pb.is_macos", return_value=False), \
+                 patch("main.QuickPreviewDialog") as mock_qdlg:
+                win.preview_selected_file(win.ws_table)
+                mock_qdlg.assert_called_once()
+                mock_qdlg.return_value.exec_.assert_called_once()
+            _cleanup_window(win)
 
 
 if __name__ == "__main__":

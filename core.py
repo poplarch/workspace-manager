@@ -66,7 +66,7 @@ CHANGELOG_ENTRIES = [
             "工作区管理：置顶分组分隔与右对齐计数徽章、导入导出（兼容 Windows UTF-8 BOM / UTF-16 / GBK / 引号与超长路径）、逐级父目录回退断链修复（不自动打开）、表头排序预览、拖拽重排与跨区默认移动/按住 Option(Ctrl) 复制、Delete 移除后 Cmd/Ctrl+Z 撤销恢复、安全移入废纸篓/回收站。",
             "最近历史与高效归档：定时自动刷新近期文档与静默快照备份、拖动文件自动弹出工作区栏并在松手后收回、支持选中或过滤后按 Cmd/Ctrl+S 一键保存为新工作区、Word→Excel→PPT→PDF 分类限流恢复及文件名列宽自适应。",
             "Everything 风格检索与全键盘流：支持列表直接打字过滤、全拼/首字母、空格(与)/|(或)/!(排除)、ext: 按扩展名精准筛选（如 ext:pdf、ext:doc,wps）及 path: 查路径。",
-            "全键盘与可观测性：支持按压录制全局热键（MacOS 默认 Ctrl+Cmd+W，Windows/UOS 默认 Ctrl+Alt+W）与冲突探测、F2/Fn+F2 重命名、记忆窗口与侧边栏尺寸、MacOS 动态标题与 Dock 点击重开、居中双栏设置及可调运行日志级别（默认 Silent）。",
+            "全键盘与可观测性：支持按压录制全局热键（MacOS 默认 Ctrl+Cmd+W，Windows/UOS 默认 Ctrl+Alt+W）与冲突探测、F2/Fn+F2 重命名、选中文件按 Space 快速预览（MacOS 原生 Quick Look、Win/UOS 轻量零依赖速览）、记忆窗口与侧边栏尺寸、MacOS 动态标题与 Dock 点击重开、居中双栏设置及可调运行日志级别（默认 Silent）。",
         ],
     ),
 ]
@@ -588,3 +588,156 @@ def resolve_effective_theme(
     if system_is_dark_fn is not None:
         return "dark" if system_is_dark_fn() else "light"
     return "light"
+
+
+_PREVIEW_TEXT_EXTS = {
+    ".txt", ".md", ".markdown", ".py", ".js", ".ts", ".jsx", ".tsx", ".json",
+    ".yaml", ".yml", ".toml", ".ini", ".conf", ".cfg", ".log", ".csv", ".tsv",
+    ".html", ".htm", ".xml", ".css", ".scss", ".sql", ".sh", ".bash", ".zsh",
+    ".bat", ".ps1", ".cmd", ".c", ".cpp", ".h", ".hpp", ".java", ".go", ".rs",
+    ".vue", ".env", ".gitignore", ".spec",
+}
+_PREVIEW_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".ico", ".svg"}
+
+
+def _decode_text_bytes(raw: bytes) -> str:
+    for enc in ("utf-8-sig", "utf-8", "gb18030", "gbk"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
+def extract_quick_preview(path: str, max_chars: int = 16000) -> Tuple[str, str]:
+    """Extract zero-dependency lightweight preview (kind, content) for Windows/Linux Quick Look."""
+    fs_path = _win_fs_path(path)
+    if not fs_path or not os.path.exists(fs_path):
+        return "missing", f"文件或目录不存在：\n{path}"
+
+    if os.path.isdir(fs_path):
+        try:
+            entries = sorted(
+                os.listdir(fs_path),
+                key=lambda n: (not os.path.isdir(os.path.join(fs_path, n)), n.lower()),
+            )
+            lines = []
+            for name in entries[:60]:
+                full = os.path.join(fs_path, name)
+                prefix = "[目录] " if os.path.isdir(full) else "       "
+                lines.append(f"{prefix}{name}")
+            if len(entries) > 60:
+                lines.append(f"\n... 另有 {len(entries) - 60} 项未展开")
+            return "dir", "\n".join(lines) if lines else "(空目录)"
+        except Exception as e:
+            return "dir", f"无法读取目录内容：{e}"
+
+    ext = os.path.splitext(fs_path)[1].lower()
+    if ext in _PREVIEW_IMAGE_EXTS:
+        return "image", path
+
+    if ext in _PREVIEW_TEXT_EXTS:
+        try:
+            with open(fs_path, "rb") as f:
+                raw = f.read(65536)
+            txt = _decode_text_bytes(raw)
+            if len(txt) > max_chars:
+                txt = txt[:max_chars] + "\n\n... (内容过长，仅展示前段预览)"
+            return "text", txt or "(空文件)"
+        except Exception as e:
+            return "text", f"读取失败：{e}"
+
+    if ext == ".docx":
+        import zipfile
+        import xml.etree.ElementTree as ET
+        try:
+            with zipfile.ZipFile(fs_path, "r") as zf:
+                if "word/document.xml" in zf.namelist():
+                    root = ET.fromstring(zf.read("word/document.xml"))
+                    paras = []
+                    for p in root.iter():
+                        if p.tag.endswith("}p"):
+                            texts = [t.text for t in p.iter() if t.tag.endswith("}t") and t.text]
+                            if texts:
+                                paras.append("".join(texts))
+                            if sum(len(x) for x in paras) >= max_chars:
+                                break
+                    out = "\n".join(paras)
+                    return "docx", (out[:max_chars] if out else "(Word 文档无纯文本内容)")
+        except Exception:
+            pass
+
+    if ext == ".xlsx":
+        import zipfile
+        import xml.etree.ElementTree as ET
+        try:
+            with zipfile.ZipFile(fs_path, "r") as zf:
+                shared = []
+                if "xl/sharedStrings.xml" in zf.namelist():
+                    sroot = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+                    for si in sroot.iter():
+                        if si.tag.endswith("}si"):
+                            shared.append("".join(t.text or "" for t in si.iter() if t.tag.endswith("}t")))
+                sheets = sorted(n for n in zf.namelist() if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))
+                if sheets:
+                    wroot = ET.fromstring(zf.read(sheets[0]))
+                    rows_out = []
+                    for row_el in wroot.iter():
+                        if row_el.tag.endswith("}row"):
+                            cells = []
+                            for c_el in row_el:
+                                if not c_el.tag.endswith("}c"):
+                                    continue
+                                ctype = c_el.attrib.get("t", "")
+                                val = ""
+                                for child in c_el:
+                                    if child.tag.endswith("}v") and child.text is not None:
+                                        val = child.text
+                                    elif child.tag.endswith("}is"):
+                                        val = "".join(t.text or "" for t in child.iter() if t.tag.endswith("}t"))
+                                if ctype == "s" and val.isdigit() and int(val) < len(shared):
+                                    val = shared[int(val)]
+                                if val:
+                                    cells.append(val)
+                            if cells:
+                                rows_out.append("  |  ".join(cells[:12]))
+                            if len(rows_out) >= 120:
+                                break
+                    out = "\n".join(rows_out)
+                    return "xlsx", (out[:max_chars] if out else "(Excel 表格为空)")
+        except Exception:
+            pass
+
+    if ext == ".pdf":
+        import shutil
+        import subprocess
+        pdftotext = shutil.which("pdftotext")
+        if pdftotext:
+            try:
+                kwargs = {"capture_output": True, "timeout": 2}
+                if sys.platform == "win32":
+                    kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                res = subprocess.run([pdftotext, "-f", "1", "-l", "3", fs_path, "-"], **kwargs)
+                if res.returncode == 0 and res.stdout:
+                    txt = _decode_text_bytes(res.stdout).strip()
+                    if txt:
+                        if len(txt) > max_chars:
+                            txt = txt[:max_chars] + "\n\n... (仅展示前 3 页纯文本)"
+                        return "pdf", txt
+            except Exception:
+                pass
+
+    try:
+        st = os.stat(fs_path)
+        size_s = format_size(st.st_size)
+        mtime_s = datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S")
+    except Exception:
+        size_s, mtime_s = "-", "-"
+    return "binary", (
+        f"文件名：{os.path.basename(path)}\n"
+        f"类型：{ext or '未知'}\n"
+        f"大小：{size_s}\n"
+        f"修改时间：{mtime_s}\n"
+        f"路径：{path}\n\n"
+        "该格式暂不支持纯文本速览，按 Enter 可直接使用系统默认程序打开。"
+    )

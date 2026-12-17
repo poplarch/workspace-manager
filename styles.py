@@ -532,4 +532,55 @@ QMenu::separator {{
     background: {t['divider']};
     margin: 4px 6px;
 }}
+""" + ("" if sys.platform == "darwin" else (
+        f"""
+/* Sleek rounded scrollbars on Windows/Linux (keep native overlay scroller on macOS) */
+QScrollBar:vertical {{
+    background: transparent;
+    width: 8px;
+    margin: 2px 1px;
+    border: none;
+}}
+
+QScrollBar::handle:vertical {{
+    background: {"rgba(157, 160, 168, 0.30)" if str(theme).lower() == "dark" else "rgba(140, 149, 159, 0.35)"};
+    border-radius: 3px;
+    min-height: 28px;
+}}
+
+QScrollBar::handle:vertical:hover {{
+    background: {"rgba(157, 160, 168, 0.55)" if str(theme).lower() == "dark" else "rgba(101, 109, 118, 0.55)"};
+}}
+
+QScrollBar::handle:vertical:pressed {{
+    background: {"rgba(157, 160, 168, 0.78)" if str(theme).lower() == "dark" else "rgba(101, 109, 118, 0.78)"};
+}}
+
+QScrollBar:horizontal {{
+    background: transparent;
+    height: 8px;
+    margin: 1px 2px;
+    border: none;
+}}
+
+QScrollBar::handle:horizontal {{
+    background: {"rgba(157, 160, 168, 0.30)" if str(theme).lower() == "dark" else "rgba(140, 149, 159, 0.35)"};
+    border-radius: 3px;
+    min-width: 28px;
+}}
+
+QScrollBar::handle:horizontal:hover {{
+    background: {"rgba(157, 160, 168, 0.55)" if str(theme).lower() == "dark" else "rgba(101, 109, 118, 0.55)"};
+}}
+
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal,
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical,
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{
+    background: transparent;
+    height: 0px;
+    width: 0px;
+    border: none;
+}}
 """
+    ))

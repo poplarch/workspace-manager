@@ -1,7 +1,7 @@
 import os
 
 from PyQt5.QtCore import Qt, QSize
-from PyQt5.QtGui import QCursor
+from PyQt5.QtGui import QCursor, QPixmap, QFont
 from PyQt5.QtWidgets import (
     QApplication,
     QWidget,
@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import (
     QLabel,
     QDialog,
     QTextBrowser,
+    QPlainTextEdit,
     QFrame,
     QStackedWidget,
 )
@@ -23,6 +24,7 @@ from core import (
     APP_VERSION,
     CHANGELOG_ENTRIES,
     default_global_hotkey,
+    extract_quick_preview,
 )
 from styles import get_theme_tokens
 from hotkey_manager import check_hotkey_conflict
@@ -431,6 +433,105 @@ def show_changelog_dialog(parent: QWidget, theme_name: str = "light"):
     dlg.exec_()
 
 
+class QuickPreviewDialog(QDialog):
+    """Lightweight Spacebar Quick Look dialog for Windows/Linux."""
+
+    def __init__(self, path: str, theme_name: str = "light", on_open_default=None, parent=None):
+        super().__init__(parent)
+        self.file_path = path
+        self.on_open_default = on_open_default
+        t = get_theme_tokens(theme_name)
+        name = os.path.basename(path) or path
+        self.setWindowTitle(f"快速预览 - {name}")
+        self.resize(700, 520)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(10)
+
+        header = QHBoxLayout()
+        title_lbl = QLabel(name)
+        title_lbl.setStyleSheet(f"font-size: 15px; font-weight: 600; color: {t['text_strong']};")
+        kind, content = extract_quick_preview(path)
+        kind_map = {
+            "dir": "文件夹",
+            "image": "图片预览",
+            "text": "文本 / 代码",
+            "docx": "Word 摘要",
+            "xlsx": "Excel 摘要",
+            "pdf": "PDF 文本摘要",
+            "missing": "文件缺失",
+            "binary": "文件信息",
+        }
+        badge = QLabel(kind_map.get(kind, "预览"))
+        badge.setObjectName("BadgeLabel")
+        header.addWidget(title_lbl, 1)
+        header.addWidget(badge)
+        layout.addLayout(header)
+
+        path_lbl = QLabel(path)
+        path_lbl.setStyleSheet(f"color: {t['text_sec']}; font-size: 12px;")
+        path_lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        layout.addWidget(path_lbl)
+
+        if kind == "image":
+            img_lbl = QLabel()
+            img_lbl.setAlignment(Qt.AlignCenter)
+            img_lbl.setStyleSheet(
+                f"background-color: {t['bg_card']}; border: 1px solid {t['border_light']}; border-radius: 8px; padding: 8px;"
+            )
+            pix = QPixmap(content)
+            if not pix.isNull():
+                img_lbl.setPixmap(pix.scaled(640, 380, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            else:
+                img_lbl.setText("无法加载图片预览")
+            layout.addWidget(img_lbl, 1)
+        else:
+            viewer = QPlainTextEdit()
+            viewer.setReadOnly(True)
+            viewer.setPlainText(content)
+            mono = QFont("Menlo" if pb.is_macos() else ("Consolas" if pb.is_windows() else "Monospace"))
+            mono.setPointSize(11 if pb.is_windows() else 12)
+            viewer.setFont(mono)
+            viewer.setStyleSheet(
+                f"QPlainTextEdit {{ background-color: {t['bg_card']}; color: {t['text']}; "
+                f"border: 1px solid {t['border_light']}; border-radius: 8px; padding: 10px; }}"
+            )
+            layout.addWidget(viewer, 1)
+
+        footer = QHBoxLayout()
+        hint_lbl = QLabel("Space / Esc 关闭   ·   Enter 用默认程序打开")
+        hint_lbl.setStyleSheet(f"color: {t['text_muted']}; font-size: 12px;")
+        btn_open = QPushButton("打开文件")
+        btn_open.setObjectName("PrimaryBtn")
+        btn_open.clicked.connect(self._open_and_close)
+        btn_close = QPushButton("关闭")
+        btn_close.clicked.connect(self.accept)
+        footer.addWidget(hint_lbl)
+        footer.addStretch()
+        footer.addWidget(btn_open)
+        footer.addWidget(btn_close)
+        layout.addLayout(footer)
+        _center_dialog_on_parent(self, parent)
+
+    def _open_and_close(self):
+        self.accept()
+        if self.on_open_default:
+            self.on_open_default()
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key in (Qt.Key_Space, Qt.Key_Escape):
+            self.accept()
+            event.accept()
+            return
+        if key in (Qt.Key_Return, Qt.Key_Enter):
+            self._open_and_close()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
 def show_help_dialog(parent: QWidget, repo: WorkspaceRepo, theme_name: str = "light"):
     dlg = QDialog(parent)
     dlg.setWindowTitle("使用帮助")
@@ -511,6 +612,7 @@ def show_help_dialog(parent: QWidget, repo: WorkspaceRepo, theme_name: str = "li
         {row(add_key, "添加文件或文件夹到当前工作区")}
         {row(f("Alt+Up") + " / " + f("Alt+Down"), "上移 / 下移选中文件顺序")}
         {row(f("Return"), "启动选中工作区或文件")}
+        {row("Space", "快速预览选中文件（不启动外部程序）")}
         {row(f("Ctrl+Return"), reveal_desc)}
         {row(f("Delete"), "从工作区移除记录（不删原文件）")}
         {row(f("Ctrl+Z"), "撤销最近一次从工作区移除的文件")}
@@ -556,4 +658,103 @@ def show_help_dialog(parent: QWidget, repo: WorkspaceRepo, theme_name: str = "li
     layout.addLayout(footer)
     _center_dialog_on_parent(dlg, parent)
     dlg.exec_()
+
+
+class QuickPreviewDialog(QDialog):
+    """Lightweight Spacebar Quick Look dialog for Windows/Linux."""
+
+    def __init__(self, path: str, theme_name: str = "light", on_open_default=None, parent=None):
+        super().__init__(parent)
+        self.file_path = path
+        self.on_open_default = on_open_default
+        t = get_theme_tokens(theme_name)
+        name = os.path.basename(path) or path
+        self.setWindowTitle(f"快速预览 - {name}")
+        self.resize(700, 520)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(10)
+
+        header = QHBoxLayout()
+        title_lbl = QLabel(name)
+        title_lbl.setStyleSheet(f"font-size: 15px; font-weight: 600; color: {t['text_strong']};")
+        kind, content = extract_quick_preview(path)
+        kind_map = {
+            "dir": "文件夹",
+            "image": "图片预览",
+            "text": "文本 / 代码",
+            "docx": "Word 摘要",
+            "xlsx": "Excel 摘要",
+            "pdf": "PDF 文本摘要",
+            "missing": "文件缺失",
+            "binary": "文件信息",
+        }
+        badge = QLabel(kind_map.get(kind, "预览"))
+        badge.setObjectName("BadgeLabel")
+        header.addWidget(title_lbl, 1)
+        header.addWidget(badge)
+        layout.addLayout(header)
+
+        path_lbl = QLabel(path)
+        path_lbl.setStyleSheet(f"color: {t['text_sec']}; font-size: 12px;")
+        path_lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        layout.addWidget(path_lbl)
+
+        if kind == "image":
+            img_lbl = QLabel()
+            img_lbl.setAlignment(Qt.AlignCenter)
+            img_lbl.setStyleSheet(
+                f"background-color: {t['bg_card']}; border: 1px solid {t['border_light']}; border-radius: 8px; padding: 8px;"
+            )
+            pix = QPixmap(content)
+            if not pix.isNull():
+                img_lbl.setPixmap(pix.scaled(640, 380, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            else:
+                img_lbl.setText("无法加载图片预览")
+            layout.addWidget(img_lbl, 1)
+        else:
+            viewer = QPlainTextEdit()
+            viewer.setReadOnly(True)
+            viewer.setPlainText(content)
+            mono = QFont("Menlo" if pb.is_macos() else ("Consolas" if pb.is_windows() else "Monospace"))
+            mono.setPointSize(11 if pb.is_windows() else 12)
+            viewer.setFont(mono)
+            viewer.setStyleSheet(
+                f"QPlainTextEdit {{ background-color: {t['bg_card']}; color: {t['text']}; "
+                f"border: 1px solid {t['border_light']}; border-radius: 8px; padding: 10px; }}"
+            )
+            layout.addWidget(viewer, 1)
+
+        footer = QHBoxLayout()
+        hint_lbl = QLabel("Space / Esc 关闭   ·   Enter 用默认程序打开")
+        hint_lbl.setStyleSheet(f"color: {t['text_muted']}; font-size: 12px;")
+        btn_open = QPushButton("打开文件")
+        btn_open.setObjectName("PrimaryBtn")
+        btn_open.clicked.connect(self._open_and_close)
+        btn_close = QPushButton("关闭")
+        btn_close.clicked.connect(self.accept)
+        footer.addWidget(hint_lbl)
+        footer.addStretch()
+        footer.addWidget(btn_open)
+        footer.addWidget(btn_close)
+        layout.addLayout(footer)
+        _center_dialog_on_parent(self, parent)
+
+    def _open_and_close(self):
+        self.accept()
+        if self.on_open_default:
+            self.on_open_default()
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key in (Qt.Key_Space, Qt.Key_Escape):
+            self.accept()
+            event.accept()
+            return
+        if key in (Qt.Key_Return, Qt.Key_Enter):
+            self._open_and_close()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
