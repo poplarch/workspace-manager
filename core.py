@@ -1,6 +1,7 @@
 import os
 import ntpath
 import sys
+import json
 import logging
 import logging.handlers
 import configparser
@@ -63,7 +64,7 @@ CHANGELOG_ENTRIES = [
         [
             "跨平台支持：统一适配 MacOS、Windows 10/11 与统信 UOS v20（GitHub Actions 自动产出 .dmg、Windows 便携 .zip 与离线自包含 .deb）。",
             "双主题与自适应切换：内置 GitHub 浅色与 JetBrains IDEA 深色主题，支持跟随系统、按时间段切换（如 19:00 至次日 07:00）与手动锁定。",
-            "工作区管理：置顶分组分隔与右对齐计数徽章、导入导出（兼容 Windows UTF-8 BOM / UTF-16 / GBK / 引号与超长路径）、逐级父目录回退断链修复（不自动打开）、表头排序预览、拖拽重排与跨区默认移动/按住 Option(Ctrl) 复制、Delete 移除后 Cmd/Ctrl+Z 撤销恢复、安全移入废纸篓/回收站。",
+            "工作区管理：置顶分组分隔与右对齐计数徽章、导入导出（兼容 Windows UTF-8 BOM / UTF-16 / GBK / 引号与超长路径）、逐级父目录回退断链修复（不自动打开）、表头排序预览、拖拽重排与跨区默认移动/按住 Option(Ctrl) 复制、Delete 移除后 Cmd/Ctrl+Z 撤销恢复、文件简短备注（单色微胶囊+拼音检索）、安全移入废纸篓/回收站。",
             "最近历史与高效归档：定时自动刷新近期文档与静默快照备份、拖动文件自动弹出工作区栏并在松手后收回、支持选中或过滤后按 Cmd/Ctrl+S 一键保存为新工作区、Word→Excel→PPT→PDF 分类限流恢复及文件名列宽自适应。",
             "Everything 风格检索与全键盘流：支持列表直接打字过滤、全拼/首字母、空格(与)/|(或)/!(排除)、ext: 按扩展名精准筛选（如 ext:pdf、ext:doc,wps）及 path: 查路径。",
             "全键盘与可观测性：支持按压录制全局热键（MacOS 默认 Ctrl+Cmd+W，Windows/UOS 默认 Ctrl+Alt+W）与冲突探测、F2/Fn+F2 重命名、选中文件按 Space 快速预览（MacOS 原生 Quick Look、Win/UOS 轻量零依赖速览）、记忆窗口与侧边栏尺寸、MacOS 动态标题与 Dock 点击重开、居中双栏设置及可调运行日志级别（默认 Silent）。",
@@ -143,8 +144,10 @@ class FileEntry:
     time_str: str
     sort_key: str
     exists: bool = True
+    note: str = ""
     name_blob: str = field(default="", repr=False)
     path_blob: str = field(default="", repr=False)
+    note_blob: str = field(default="", repr=False)
 
     def _score_term(self, term: str) -> int:
         if not term:
@@ -177,6 +180,8 @@ class FileEntry:
             return 80
         if term in self.name_blob:
             return 50
+        if self.note_blob and term in self.note_blob:
+            return 45
         return 0
 
     def match_score(self, query: str) -> int:
@@ -209,7 +214,7 @@ class FileEntry:
         return self.match_score(query) > 0
 
     @classmethod
-    def from_path(cls, path: str) -> "FileEntry":
+    def from_path(cls, path: str, note: str = "") -> "FileEntry":
         path = _clean_imported_path(path)
         name = os.path.basename(path) or path
         fs_path = _win_fs_path(path)
@@ -246,6 +251,12 @@ class FileEntry:
         path_py, path_init = _build_pinyin_tokens(path)
         name_blob = f"{name.lower()} {name_py} {name_init}"
         path_blob = f"{path.lower().replace(chr(92), '/')} {path_py} {path_init}"
+        clean_note = (note or "").strip()
+        if clean_note:
+            note_py, note_init = _build_pinyin_tokens(clean_note)
+            note_blob = f"{clean_note.lower()} {note_py} {note_init}"
+        else:
+            note_blob = ""
 
         return cls(
             path=path,
@@ -256,8 +267,10 @@ class FileEntry:
             time_str=time_str,
             sort_key=get_sort_key(path),
             exists=exists,
+            note=clean_note,
             name_blob=name_blob,
             path_blob=path_blob,
+            note_blob=note_blob,
         )
 
 
@@ -308,6 +321,8 @@ class WorkspaceRepo:
         self.session_dir = os.path.join(self.base_dir, "Sessions")
         self.autosave_file = os.path.join(self.session_dir, "AutoSave.txt")
         self.ini_file = os.path.join(self.base_dir, "workspace_manager_config.ini")
+        self.notes_file = os.path.join(self.base_dir, "file_notes.json")
+        self.file_notes: Dict[str, str] = {}
         os.makedirs(self.session_dir, exist_ok=True)
 
         self.config: Dict[str, object] = {
@@ -333,6 +348,61 @@ class WorkspaceRepo:
             "logLevel": "silent",
         }
         self.load_config()
+        self.load_file_notes()
+
+    @staticmethod
+    def _note_key(path: str) -> str:
+        clean = _clean_imported_path(path)
+        return os.path.normcase(os.path.normpath(clean)) if clean else ""
+
+    def load_file_notes(self) -> None:
+        if not os.path.exists(self.notes_file):
+            self.file_notes = {}
+            return
+        try:
+            with open(self.notes_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                self.file_notes = {str(k): str(v).strip() for k, v in data.items() if str(k) and str(v).strip()}
+        except Exception:
+            self.file_notes = {}
+
+    def save_file_notes(self) -> None:
+        try:
+            with open(self.notes_file, "w", encoding="utf-8") as f:
+                json.dump(self.file_notes, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+
+    def get_note(self, path: str) -> str:
+        key = self._note_key(path)
+        return self.file_notes.get(key, "") if key else ""
+
+    def set_notes(self, paths: List[str], note: str) -> None:
+        clean = (note or "").strip()
+        changed = False
+        for p in paths:
+            key = self._note_key(p)
+            if not key:
+                continue
+            if clean:
+                if self.file_notes.get(key) != clean:
+                    self.file_notes[key] = clean
+                    changed = True
+            else:
+                if key in self.file_notes:
+                    del self.file_notes[key]
+                    changed = True
+        if changed:
+            self.save_file_notes()
+
+    def rename_note(self, old_path: str, new_path: str) -> None:
+        old_key = self._note_key(old_path)
+        new_key = self._note_key(new_path)
+        if old_key and new_key and old_key in self.file_notes:
+            val = self.file_notes.pop(old_key)
+            self.file_notes[new_key] = val
+            self.save_file_notes()
 
     def load_config(self) -> None:
         if not os.path.exists(self.ini_file):

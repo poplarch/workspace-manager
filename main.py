@@ -64,6 +64,7 @@ from hotkey_manager import GlobalHotkeyManager, check_hotkey_conflict
 from icons import make_icon, make_file_type_icon
 from ui.widgets import (
     NumericTableItem,
+    FileNameNoteDelegate,
     _MIME_WS_ROWS,
     _is_copy_drag,
     FilterLineEdit,
@@ -169,6 +170,12 @@ class WorkspaceManagerWindow(QMainWindow):
                 self.filter_history()
         if hasattr(self, "ws_list"):
             self.ws_list.set_theme(self._applied_theme)
+        for tbl_name in ("ws_table", "hist_table"):
+            tbl = getattr(self, tbl_name, None)
+            if tbl is not None:
+                d = tbl.itemDelegateForColumn(1)
+                if isinstance(d, FileNameNoteDelegate):
+                    d.theme = self._applied_theme
         if hasattr(self, "btn_help"):
             self.btn_help.setIcon(make_icon("help", t["icon"], 15))
         if hasattr(self, "btn_settings"):
@@ -586,6 +593,7 @@ class WorkspaceManagerWindow(QMainWindow):
         header.setSectionResizeMode(3, QHeaderView.Interactive)
         header.setSectionResizeMode(4, QHeaderView.Stretch)
         header.setStretchLastSection(True)
+        table.setItemDelegateForColumn(1, FileNameNoteDelegate(table))
 
     def _init_shortcuts(self):
         QShortcut(QKeySequence("Ctrl+F"), self, self.focus_search)
@@ -874,7 +882,7 @@ class WorkspaceManagerWindow(QMainWindow):
         self.current_ws_name = name
         self.repo.config["lastWorkspace"] = name
         raw_paths = self.repo.load_file_list(self.repo.ws_path(name))
-        self.current_ws_files = [FileEntry.from_path(p) for p in raw_paths]
+        self.current_ws_files = [self._make_entry(p) for p in raw_paths]
         if switched and hasattr(self, "ws_filter_edit") and self.ws_filter_edit.text():
             self.ws_filter_edit.blockSignals(True)
             self.ws_filter_edit.clear()
@@ -914,7 +922,7 @@ class WorkspaceManagerWindow(QMainWindow):
             self.statusBar().showMessage("请先清空过滤框后再保存排序")
             return
         paths = [self.ws_table.item(r, 4).text() for r in range(self.ws_table.rowCount()) if self.ws_table.item(r, 4)]
-        self.current_ws_files = [FileEntry.from_path(p) for p in paths]
+        self.current_ws_files = [self._make_entry(p) for p in paths]
         self._clear_ws_sort_preview()
         self._refresh_ws_view()
         self._update_window_title()
@@ -990,6 +998,9 @@ class WorkspaceManagerWindow(QMainWindow):
             self._populate_table(self.ws_table, visible_files)
             self.ws_content_stack.setCurrentIndex(0)
 
+    def _make_entry(self, path: str) -> FileEntry:
+        return FileEntry.from_path(path, note=self.repo.get_note(path))
+
     def _get_file_icon(self, entry: FileEntry) -> QIcon:
         is_dir = entry.size_str == "<文件夹>" or os.path.isdir(entry.path)
         ext = os.path.splitext(entry.name)[1].lower()
@@ -1016,6 +1027,8 @@ class WorkspaceManagerWindow(QMainWindow):
                 row_tip = f"{entry.name}\n{kind_info} · {entry.time_str}\n位置: {parent_dir}"
             else:
                 row_tip = f"[缺失] {entry.name}\n状态: 原文件不存在（双击或点击缺失徽章可修复）\n原位置: {parent_dir}"
+            if entry.note:
+                row_tip = f"备注：{entry.note}\n{row_tip}"
 
             icon = self._get_file_icon(entry)
             type_item = NumericTableItem("", entry.sort_key)
@@ -1023,6 +1036,7 @@ class WorkspaceManagerWindow(QMainWindow):
             type_item.setToolTip(row_tip)
 
             name_item = NumericTableItem(entry.name, entry.name.lower())
+            name_item.setData(Qt.UserRole + 10, entry.note)
             name_item.setToolTip(row_tip)
             if not entry.exists:
                 name_item.setForeground(missing_color)
@@ -1244,7 +1258,7 @@ class WorkspaceManagerWindow(QMainWindow):
                 if p not in dup_paths:
                     dup_paths.append(p)
             else:
-                new_entries.append(FileEntry.from_path(p))
+                new_entries.append(self._make_entry(p))
                 existing.add(p)
 
         if new_entries:
@@ -1326,7 +1340,7 @@ class WorkspaceManagerWindow(QMainWindow):
             self.statusBar().showMessage(f"已撤销删除并恢复工作区 [{ws_name}] 的列表")
             return
         cur_set = {f.path for f in self.current_ws_files}
-        self.current_ws_files = [FileEntry.from_path(p) for p in prev_paths]
+        self.current_ws_files = [self._make_entry(p) for p in prev_paths]
         if self.ws_filter_edit.text().strip():
             self.ws_filter_edit.clear()
         self._refresh_ws_view()
@@ -1529,7 +1543,7 @@ class WorkspaceManagerWindow(QMainWindow):
                 paths[r + 1], paths[r] = paths[r], paths[r + 1]
                 new_sel.append(r + 1)
 
-        self.current_ws_files = [FileEntry.from_path(p) for p in paths]
+        self.current_ws_files = [self._make_entry(p) for p in paths]
         self._refresh_ws_view()
         self._select_table_rows(self.ws_table, new_sel)
         if new_sel:
@@ -1558,7 +1572,7 @@ class WorkspaceManagerWindow(QMainWindow):
         insert_at = max(0, min(insert_at - removed_before, len(remaining)))
         reordered = remaining[:insert_at] + moving + remaining[insert_at:]
 
-        self.current_ws_files = [FileEntry.from_path(p) for p in reordered]
+        self.current_ws_files = [self._make_entry(p) for p in reordered]
         self._refresh_ws_view()
         self._select_table_rows(self.ws_table, list(range(insert_at, insert_at + len(moving))))
         self.save_current_ws()
@@ -1650,8 +1664,9 @@ class WorkspaceManagerWindow(QMainWindow):
             return
         try:
             os.rename(old_p, new_p)
+            self.repo.rename_note(old_p, new_p)
             self.current_ws_files = [
-                FileEntry.from_path(new_p if f.path == old_p else f.path)
+                self._make_entry(new_p if f.path == old_p else f.path)
                 for f in self.current_ws_files
             ]
             self._refresh_ws_view()
@@ -1738,7 +1753,7 @@ class WorkspaceManagerWindow(QMainWindow):
     def refresh_history_tab(self, silent: bool = False):
         max_scan = int(self.repo.config["maxScanFiles"])
         paths = pb.scan_recent_files(max_scan=max_scan)
-        self.all_recent_files = [FileEntry.from_path(p) for p in paths]
+        self.all_recent_files = [self._make_entry(p) for p in paths]
         self.filter_history()
         self.auto_save_session()
         if not silent:
@@ -1893,7 +1908,7 @@ class WorkspaceManagerWindow(QMainWindow):
                 all_paths = [new_p if x == old_p else x for x in all_paths]
 
         if repaired and self.current_ws_name:
-            self.current_ws_files = [FileEntry.from_path(p) for p in all_paths]
+            self.current_ws_files = [self._make_entry(p) for p in all_paths]
             self._refresh_ws_view()
             self.save_current_ws()
         return repaired
@@ -2032,6 +2047,29 @@ class WorkspaceManagerWindow(QMainWindow):
         )
         dlg.exec_()
 
+    def edit_selected_file_notes(self, table: QTableWidget = None):
+        if table is None:
+            table = self.ws_table if self.pages.currentIndex() == 0 else self.hist_table
+        paths = self._get_selected_paths(table)
+        if not paths:
+            return
+        existing_notes = {self.repo.get_note(p) for p in paths}
+        init_text = next(iter(existing_notes)) if len(existing_notes) == 1 else ""
+        prompt = f"为选中的 {len(paths)} 项设置备注（留空确定可清除）:" if len(paths) > 1 else "输入文件备注（如 已读、已完成，留空可清除）:"
+        note, ok = QInputDialog.getText(self, "编辑文件备注", prompt, text=init_text)
+        if not ok:
+            return
+        clean = note.strip()
+        self.repo.set_notes(paths, clean)
+        self.current_ws_files = [self._make_entry(f.path) for f in self.current_ws_files]
+        self.all_recent_files = [self._make_entry(f.path) for f in self.all_recent_files]
+        if self.pages.currentIndex() == 0:
+            self._refresh_ws_view()
+        else:
+            self.filter_history()
+        msg = f"已更新 {len(paths)} 项备注" if clean else f"已清除 {len(paths)} 项备注"
+        self.statusBar().showMessage(msg)
+
     def show_ws_table_context_menu(self, pos):
         menu = QMenu(self)
         t = get_theme_tokens(getattr(self, "_applied_theme", "light"))
@@ -2047,6 +2085,7 @@ class WorkspaceManagerWindow(QMainWindow):
         menu.addAction(make_icon("open", ic), "打开选中文件", self.open_selected_ws_files)
         menu.addAction(make_icon("locate", ic), f"{pb.get_reveal_action_label()} ({pb.fmt_shortcut('Ctrl+Return')})", self.open_selected_folders)
         menu.addAction(make_icon("edit", ic), f"重命名磁盘原文件 ({pb.fmt_shortcut('F2')})", self.rename_disk_file)
+        menu.addAction(make_icon("edit", ic), "编辑备注...", lambda: self.edit_selected_file_notes(self.ws_table))
         menu.addSeparator()
 
         other_ws = [n for n, _, _ in self.repo.list_workspaces() if n != self.current_ws_name]
@@ -2069,6 +2108,7 @@ class WorkspaceManagerWindow(QMainWindow):
         ic = t["icon"]
         menu.addAction(make_icon("open", ic), "打开选中文件", self.restore_selected_history)
         menu.addAction(make_icon("locate", ic), f"{pb.get_reveal_action_label()} ({pb.fmt_shortcut('Ctrl+Return')})", self.open_selected_folders)
+        menu.addAction(make_icon("edit", ic), "编辑备注...", lambda: self.edit_selected_file_notes(self.hist_table))
         menu.addSeparator()
         menu.addAction(make_icon("plus", ic), "添加到当前工作区", self.add_history_to_current_ws)
         all_ws = [n for n, _, _ in self.repo.list_workspaces()]

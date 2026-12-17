@@ -1108,6 +1108,50 @@ class TestAdditionalFlows(unittest.TestCase):
                 mock_qdlg.return_value.exec_.assert_called_once()
             _cleanup_window(win)
 
+    def test_file_notes_persistence_pinyin_search_and_batch_edit(self):
+        get_qapp()
+        with tempfile.TemporaryDirectory() as td:
+            with open(os.path.join(td, "portable.flag"), "w") as f:
+                f.write("1")
+            f1 = os.path.join(td, "20261216_final_v3.xlsx")
+            f2 = os.path.join(td, "contract_scan.pdf")
+            for p in (f1, f2):
+                with open(p, "w") as fh:
+                    fh.write("x")
+
+            win = WorkspaceManagerWindow(td)
+            win.add_paths_to_current_ws([f1, f2])
+            win._select_table_rows(win.ws_table, [0, 1])
+
+            # Batch set note "已读"
+            with patch("main.QInputDialog.getText", return_value=("已读", True)):
+                win.edit_selected_file_notes(win.ws_table)
+            self.assertEqual(win.repo.get_note(f1), "已读")
+            self.assertEqual(win.repo.get_note(f2), "已读")
+            self.assertEqual(win.ws_table.item(0, 1).data(Qt.UserRole + 10), "已读")
+            self.assertIn("备注：已读", win.ws_table.item(0, 1).toolTip())
+
+            # Search by note text & pinyin initials
+            self.assertTrue(win.current_ws_files[0].matches("已读"))
+            self.assertTrue(win.current_ws_files[0].matches("yidu"))
+            self.assertTrue(win.current_ws_files[0].matches("yd"))
+            self.assertFalse(win.current_ws_files[0].matches("!已读"))
+
+            # Persists across repo reload & survives disk rename
+            repo2 = WorkspaceRepo(td)
+            self.assertEqual(repo2.get_note(f1), "已读")
+            f1_new = os.path.join(td, "20261216_final_v4.xlsx")
+            repo2.rename_note(f1, f1_new)
+            self.assertEqual(repo2.get_note(f1), "")
+            self.assertEqual(repo2.get_note(f1_new), "已读")
+
+            # Clear note on single selection
+            win.ws_table.selectRow(0)
+            with patch("main.QInputDialog.getText", return_value=("", True)):
+                win.edit_selected_file_notes(win.ws_table)
+            self.assertEqual(win.repo.get_note(f2), "")
+            _cleanup_window(win)
+
 
 if __name__ == "__main__":
     unittest.main()

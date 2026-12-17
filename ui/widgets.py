@@ -3,7 +3,7 @@ import json
 from typing import List, Dict
 
 from PyQt5.QtCore import Qt, QUrl, QTimer, QMimeData, QRectF, QPointF, QPoint, QModelIndex, QSize, pyqtSignal
-from PyQt5.QtGui import QKeySequence, QColor, QPainter, QPen, QBrush, QDrag, QFont
+from PyQt5.QtGui import QKeySequence, QColor, QPainter, QPen, QBrush, QDrag, QFont, QPalette
 from PyQt5.QtWidgets import (
     QApplication,
     QWidget,
@@ -47,6 +47,75 @@ class NumericTableItem(QTableWidgetItem):
             except TypeError:
                 return str(self.sort_val) < str(other.sort_val)
         return super().__lt__(other)
+
+
+class FileNameNoteDelegate(QStyledItemDelegate):
+    """Paints filename with an inline monochrome neutral pill for optional file notes."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.theme = "light"
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex):
+        note = index.data(Qt.UserRole + 10) or ""
+        if not note:
+            super().paint(painter, option, index)
+            return
+
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        text = opt.text
+        fg_brush = index.data(Qt.ForegroundRole)
+        opt.text = ""
+
+        widget = opt.widget
+        style = widget.style() if widget is not None else QApplication.style()
+        style.drawControl(QStyle.CE_ItemViewItem, opt, painter, widget)
+
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        t = get_theme_tokens(self.theme)
+
+        rect = option.rect.adjusted(10, 0, -8, 0)
+        pill_font = QFont(opt.font)
+        base_px = pill_font.pixelSize() if pill_font.pixelSize() > 0 else 13
+        pill_font.setPixelSize(max(10, base_px - 2))
+        painter.setFont(pill_font)
+        pfm = painter.fontMetrics()
+        max_pill_w = min(130, max(44, int(rect.width() * 0.36)))
+        pill_text = pfm.elidedText(str(note), Qt.ElideRight, max_pill_w - 12)
+        pill_w = pfm.horizontalAdvance(pill_text) + 12
+        pill_h = min(20, max(16, rect.height() - 12))
+        gap = 8
+
+        name_avail = max(36, rect.width() - pill_w - gap)
+        painter.setFont(opt.font)
+        nfm = painter.fontMetrics()
+        elided_name = nfm.elidedText(text, Qt.ElideMiddle, name_avail)
+        drawn_name_w = min(name_avail, nfm.horizontalAdvance(elided_name))
+
+        text_color = fg_brush.color() if isinstance(fg_brush, QBrush) else opt.palette.color(QPalette.Text)
+        painter.setPen(text_color)
+        painter.drawText(
+            QRectF(rect.left(), rect.top(), name_avail, rect.height()),
+            Qt.AlignVCenter | Qt.AlignLeft,
+            elided_name,
+        )
+
+        pill_x = rect.left() + drawn_name_w + gap
+        pill_y = rect.center().y() - pill_h / 2.0
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(t["badge_bg"]))
+        painter.drawRoundedRect(QRectF(pill_x, pill_y, pill_w, pill_h), 4, 4)
+
+        painter.setFont(pill_font)
+        painter.setPen(QColor(t["badge_text"]))
+        painter.drawText(
+            QRectF(pill_x, pill_y, pill_w, pill_h),
+            Qt.AlignCenter,
+            pill_text,
+        )
+        painter.restore()
 
 
 _MIME_WS_ROWS = "application/x-ws-internal-rows"
