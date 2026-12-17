@@ -76,5 +76,5 @@ EOF
 
 OUT_DEB="$ROOT_DIR/dist/${PKG_NAME}_${VERSION}_${DEB_ARCH}.deb"
 mkdir -p "$ROOT_DIR/dist"
-dpkg-deb --build "$BUILD_DIR" "$OUT_DEB"
+dpkg-deb -Zxz --build "$BUILD_DIR" "$OUT_DEB"
 echo "已生成统信 UOS v20 离线安装包: $OUT_DEB"
